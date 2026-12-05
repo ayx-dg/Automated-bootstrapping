@@ -19,7 +19,6 @@ from scipy.optimize import Bounds, milp
 import dag_builder as db
 import solver as greedy_solver
 
-M = 15                      # levels live in [0, 14], so 15 is a valid big-M
 T1 = 1040.15                # Bootstrap1, per ciphertext
 T2 = 1293.13                # Bootstrap2, per two ciphertexts
 
@@ -114,10 +113,10 @@ def build_inserted(nodes, edges, choices, l_out, l_max):
     return result_nodes, result_edges
 
 
-def score(nodes, edges, choices, l_out, l_init, l_max):
+def score(nodes, edges, choices, l_out, l_init, l_max, latency=None):
     """Reference score of a placement; raises if the placement is invalid."""
     placed_nodes, placed_edges = build_inserted(nodes, edges, choices, l_out, l_max)
-    res = db.evaluate_dag(placed_nodes, placed_edges, l_init, l_max, db.LATENCY)
+    res = db.evaluate_dag(placed_nodes, placed_edges, l_init, l_max, latency)
     if res is None:
         raise ValueError("Model produced an infeasible placement")
     return res, placed_nodes, placed_edges
@@ -155,8 +154,13 @@ def assemble(rows, lows, highs, nvar):
 # --------------------------------------------------------------------------- #
 #  Compact chain-type ILP
 # --------------------------------------------------------------------------- #
-def solve_scipy(nodes, edges, l_init, l_max=14, time_limit=600):
-    """Solve the chain-type model; return (summary, placed nodes, placed edges)."""
+def solve_scipy(nodes, edges, l_init, l_max=14, time_limit=600,
+                latency=None, t1=T1, t2=T2):
+    """Solve the chain-type model; return (summary, placed nodes, placed edges).
+
+    ``latency``, ``t1`` and ``t2`` make the formulation reusable with a
+    different measured table; the handout's table/constants remain the default.
+    """
     names, n_ct = topology(nodes, edges)
     op = {n: o for n, o, *_ in nodes}
     d = {n: dd for n, _, dd, *_ in nodes}
@@ -179,8 +183,8 @@ def solve_scipy(nodes, edges, l_init, l_max=14, time_limit=600):
     for n in names:
         li[n] = new_var(high=l_max)
         lo[n] = new_var(high=l_max)
-        y1[n] = new_var(cost=n_ct[n] * T1)
-        y2[n] = new_var(cost=(n_ct[n] // 2) * T2
+        y1[n] = new_var(cost=n_ct[n] * t1)
+        y2[n] = new_var(cost=(n_ct[n] // 2) * t2
                         if n_ct[n] in (8, 16) else 0.0,
                         high=(1.0 if n_ct[n] in (8, 16) else 0.0))
     for v, preds in indeg.items():
@@ -188,9 +192,10 @@ def solve_scipy(nodes, edges, l_init, l_max=14, time_limit=600):
             for i in preds:
                 sel[v, i] = new_var()
 
+    table = db.LATENCY if latency is None else latency
     const = 0.0
     for n in names:
-        a, b = affine(db.LATENCY[op[n]])
+        a, b = affine(table[op[n]])
         c[li[n]] += a
         const += b
 
@@ -230,8 +235,11 @@ def solve_scipy(nodes, edges, l_init, l_max=14, time_limit=600):
                bounds=Bounds(np.array(lb), np.array(ub)),
                constraints=assemble(rows, lows, highs, len(c)),
                options={"mip_rel_gap": 0.0, "time_limit": time_limit})
-    if not res.success:
+    if res.x is None:
         raise RuntimeError(f"SciPy ILP failed: {res.message}")
+    if not res.success:
+        # Timeout can still yield an incumbent; keep it but expose the gap.
+        pass
 
     lo_sol = {n: int(round(res.x[lo[n]])) for n in names}
     choices = []
@@ -245,7 +253,7 @@ def solve_scipy(nodes, edges, l_init, l_max=14, time_limit=600):
             choices.append("none" if t == lo_sol[u] else f"M{t}")
 
     result, placed_nodes, placed_edges = score(
-        nodes, edges, choices, lo_sol, l_init, l_max)
+        nodes, edges, choices, lo_sol, l_init, l_max, latency)
     model_cost = float(res.fun) + const
     if abs(model_cost - result["latency"]) > 1e-4:
         raise AssertionError((model_cost, result["latency"]))
@@ -258,9 +266,13 @@ def solve_scipy(nodes, edges, l_init, l_max=14, time_limit=600):
 # --------------------------------------------------------------------------- #
 #  Experiment
 # --------------------------------------------------------------------------- #
-def cases():
-    """Return the six (L_init, L_max) cases used in Table 1 of the report."""
-    return [(li, lm) for li in (1, 2) for lm in (14, 15, 16)]
+def cases(l_maxes=(14,)):
+    """Default cases: L_max is fixed at 14 by the handout (Section 4.3).
+
+    The latency fits are valid only for l <= 14, so L_max = 15, 16 in the
+    original report Table 1 were extrapolations and are opt-in only.
+    """
+    return [(li, lm) for li in (1, 2) for lm in l_maxes]
 
 
 def compare():

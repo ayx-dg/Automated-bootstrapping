@@ -19,7 +19,8 @@ from scipy_ilp import (T1, T2, affine, assemble, bootstrap_counts,
                        predecessors, score, topology)
 
 
-def solve_orbit(nodes, edges, l_init, l_max=14, time_limit=600):
+def solve_orbit(nodes, edges, l_init, l_max=14, time_limit=600,
+                latency=None, t1=T1, t2=T2):
     """Solve the Orbit-style ILP; return (summary, placed nodes, placed edges)."""
     names, n_ct = topology(nodes, edges)
     op = {n: o for n, o, *_ in nodes}
@@ -39,8 +40,8 @@ def solve_orbit(nodes, edges, l_init, l_max=14, time_limit=600):
     for n in names:
         li[n] = new_var(high=l_max)
         lo[n] = new_var(high=l_max)
-        y1[n] = new_var(cost=n_ct[n] * T1)
-        y2[n] = new_var(cost=(n_ct[n] // 2) * T2
+        y1[n] = new_var(cost=n_ct[n] * t1)
+        y2[n] = new_var(cost=(n_ct[n] // 2) * t2
                         if n_ct[n] in (8, 16) else 0.0,
                         high=(1.0 if n_ct[n] in (8, 16) else 0.0))
     for i, (u, v, ct) in enumerate(edges):
@@ -53,9 +54,10 @@ def solve_orbit(nodes, edges, l_init, l_max=14, time_limit=600):
             for i in preds:
                 sel[v, i] = new_var()
 
+    table = db.LATENCY if latency is None else latency
     const = 0.0
     for n in names:
-        a, b = affine(db.LATENCY[op[n]])
+        a, b = affine(table[op[n]])
         c[li[n]] += a
         const += b
 
@@ -104,8 +106,10 @@ def solve_orbit(nodes, edges, l_init, l_max=14, time_limit=600):
                bounds=Bounds(np.array(lb), np.array(ub)),
                constraints=assemble(rows, lows, highs, len(c)),
                options={"mip_rel_gap": 0.0, "time_limit": time_limit})
-    if not res.success:
+    if res.x is None:
         raise RuntimeError(f"Orbit ILP failed: {res.message}")
+    if not res.success:
+        pass
 
     # Lower the ILP solution to the six chains and score it with the handout.
     lo_sol = {n: int(round(res.x[lo[n]])) for n in names}
@@ -120,7 +124,7 @@ def solve_orbit(nodes, edges, l_init, l_max=14, time_limit=600):
             choices.append("none" if target == lo_sol[u] else f"M{target}")
 
     result, placed_nodes, placed_edges = score(
-        nodes, edges, choices, lo_sol, l_init, l_max)
+        nodes, edges, choices, lo_sol, l_init, l_max, latency)
     model_cost = float(res.fun) + const
     if abs(model_cost - result["latency"]) > 1e-4:
         raise AssertionError((model_cost, result["latency"]))
@@ -130,9 +134,13 @@ def solve_orbit(nodes, edges, l_init, l_max=14, time_limit=600):
             "gap": res.mip_gap, "choices": choices}, placed_nodes, placed_edges
 
 
-def cases():
-    """Return the six (L_init, L_max) cases used in Table 1 of the report."""
-    return [(li, lm) for li in (1, 2) for lm in (14, 15, 16)]
+def cases(l_maxes=(14,)):
+    """Default cases: L_max is fixed at 14 by the handout (Section 4.3).
+
+    The latency fits are valid only for l <= 14, so L_max = 15, 16 in the
+    original report Table 1 were extrapolations and are opt-in only.
+    """
+    return [(li, lm) for li in (1, 2) for lm in l_maxes]
 
 
 def main():

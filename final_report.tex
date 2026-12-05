@@ -1,0 +1,317 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{Times New Roman}
+\setmathfont{TeX Gyre Termes Math}
+\usepackage{setspace}
+\singlespacing
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlength{\emergencystretch}{2em}
+\tolerance=2000
+\setlength{\parindent}{1em}
+\setlength{\parskip}{0pt}
+\titlespacing*{\section}{0pt}{6pt}{2pt}
+\titlespacing*{\subsection}{0pt}{4pt}{1pt}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection}{0.5em}{}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Exact Bootstrapping Placement for Encrypted Transformer Inference}\\[4pt]
+Yuxian AN (72655423) \quad Yifei JIN (72655773) \quad Xin HUANG (72655830)\\
+City University of Hong Kong (Dongguan) \quad \texttt{72655423@cityu-dg.edu.cn}
+\end{center}
+
+\vspace{-4pt}
+\begin{abstract}
+\noindent
+In CKKS-style fully homomorphic encryption, every multiplication consumes a
+level and a Bootstrap restores it at a latency three to four orders of
+magnitude above arithmetic.  We choose where to insert bootstraps in the
+handout's MLP and attention blocks, for every input level
+\(L_{\mathrm{init}}=0,\dots,14\).  The placement is a discrete min-sum problem
+over small integer domains.  Instead of solving an integer program, we exploit
+the small treewidth of the level-constraint graph and solve it exactly by
+min-sum variable elimination in milliseconds.  The exact placements reduce
+latency by \(14.68\%\)--\(22.44\%\) on attention and
+\(7.32\%\)--\(22.11\%\) on MLP relative to the handout baseline.  A compact
+MILP certifies the same optima on small instances but times out at eight
+blocks; the exact solver takes \(0.94\)~s at eight and \(7.96\)~s at
+twenty-four.  Ablations show that
+Bootstrap2 is worth \(11.0\%\)--\(14.4\%\) and joint block optimization saves
+\(2.45\%\).
+\end{abstract}
+
+\section{Problem and motivation}
+
+Private inference with CKKS \cite{ckks} represents a tensor by a ciphertext
+with a \emph{level}: multiplicative operators consume levels, and when the
+level reaches zero the ciphertext must be refreshed by a Bootstrap.  The
+handout fixes \(L_{\max}=14\), gives an affine latency
+\(c_v(\ell)=a_v\ell+b_v\) for every operator \(v\), and charges
+\(1040.15\)~ms per ciphertext for Bootstrap1 (B1) and \(1293.13\)~ms per pair
+for Bootstrap2 (B2).  For comparison, an addition costs
+\(0.0034\ell+0.0379\)~ms.  In the reference placement, bootstraps account for
+about \(36.9\%\) of the MLP block and \(36.8\%\) of the attention block, yet
+that placement is level-agnostic: it inserts the same operators for every
+\(L_{\mathrm{init}}\).  Since operator latency grows with input level, while a
+refresh costs the same regardless of the level it restores, both the number
+and the position of bootstraps should be optimized.
+
+For an edge \((u,v)\), the handout allows six chains: nothing, B1, B2,
+\(\mathrm{M}(\ell)\), \(\mathrm{B1M}(\ell)\), and \(\mathrm{B2M}(\ell)\).
+B1 restores the level to \(14\); B2 restores it to \(13\) and is admissible
+only when the tensor has \(8\) or \(16\) ciphertexts; \(\mathrm{M}(\ell)\) is a
+free Modswitch down to \(\ell\), optionally after a refresh.  All outgoing
+edges of a node carry the same tensor, so a refresh on a producer is paid once
+and shared by its successors.  A multi-input node reads the minimum level
+among its inputs.  The task is to choose one chain per edge, for each
+\(L_{\mathrm{init}}\), minimizing the sum of operator and refresh latencies.
+
+\section{Method}
+
+\subsection{Placement model}
+
+Let \(G=(V,E)\) be the block DAG, \(d_v\) the level cost of \(v\), and
+\(n_u\) the number of ciphertexts on the output of \(u\).  A placement is
+described by two families of variables:
+\begin{itemize}\itemsep0pt
+  \item \(R_v\in\{d_v,\dots,14\}\): the level at which \(v\) is evaluated;
+  \item \(y_u\in\{0,1,2\}\): no refresh, B1, or B2 at producer \(u\).
+\end{itemize}
+The free Modswitch makes the six chains collapse to a single cap constraint.
+For every edge \((u,v)\),
+\begin{equation}
+R_v \;\le\; \operatorname{cap}(u,y_u,R_u)\;=\;
+\begin{cases}
+R_u-d_u, & y_u=0,\\
+14, & y_u=1,\\
+13, & y_u=2,
+\end{cases}
+\label{eq:cap}
+\end{equation}
+with \(y_u=2\) allowed only if \(n_u\in\{8,16\}\).  A source \(u\) has
+\(R_u=L_{\mathrm{init}}\).  Equality in \eqref{eq:cap} is not required: any
+surplus is removed by a free Modswitch, which is exactly the
+\(\mathrm{M}(\ell)\) chain.  The objective is
+\begin{equation}
+F \;=\; \sum_{v\in V} c_v(R_v) \;+\; \sum_{u\in V} b(y_u),
+\label{eq:obj}
+\end{equation}
+where \(b(0)=0\), \(b(1)=n_u\cdot1040.15\), and
+\(b(2)=(n_u/2)\cdot1293.13\).  Since the refresh is charged on the producer,
+a shared prefix is paid once even when several successors read it.  The
+problem is solved separately for each \(L_{\mathrm{init}}\), because a
+placement must be feasible and fast for every input level.
+
+\subsection{Exact solution by variable elimination}
+
+Equations \eqref{eq:cap}--\eqref{eq:obj} define a discrete min-sum problem:
+\(R_v\) has at most \(15\) values, \(y_u\) has \(2\) or \(3\), and every
+constraint couples at most three variables.  We build one factor per node
+(\(c_v(R_v)\)), one per producer (\(b(y_u)\)), and one per edge
+(the indicator of \eqref{eq:cap}), then eliminate variables in a min-degree
+order.  If the induced width is \(w\), every intermediate table has at most
+\(15^w\cdot 3\) entries; argmin pointers recover the placement by
+backtracking.  For the handout graphs \(w=3\) (MLP) and \(w=4\) (attention and
+chained Transformer), so the runtime is linear in the number of nodes and the
+tables stay small.
+
+This is the key methodological choice.  A generic ILP must linearize the
+disjunction in \eqref{eq:cap} with big-\(M\) constants and the fan-in minimum
+with one-hot selectors; its LP relaxation is weak and branch-and-bound grows
+with the number of blocks.  Variable elimination never relaxes the problem:
+it is exact by construction.  We still keep two MILPs as independent
+cross-checks: a compact chain-prefix model and an Orbit-style dense
+level model \cite{orbit}.  Every solution from any solver is rebuilt as an
+inserted DAG and re-scored with the handout's \texttt{evaluate\_dag}; the
+solver asserts that the model cost equals the scorer latency.
+
+\subsection{Validation and baselines}
+
+We check the implementation against the handout rather than against itself.
+The \(20\)-operator latency table matches the handout exactly.  The scorer
+reproduces the published MLP, attention, and combined baselines
+(\(28\,130.6497\), \(53\,558.1718\), and \(81\,688.8215\)~ms) with the
+published bootstrap counts, depth, and budget, and reproduces the CNN
+example's exhaustive optimum.  On small DAGs that exercise all six chains,
+B2 eligibility, shared prefixes, fan-in minima, and level underflow, an
+independent enumeration of the chain space agrees with the DP for
+\(L_{\mathrm{init}}=0,3,6,9,14\).  For all \(30\) full-block instances the
+rebuilt DP placement is accepted by the scorer at the same cost.  Both MILPs
+agree with the DP on every instance we cross-check.
+
+The comparison methods are the handout baseline, a B1-only greedy heuristic
+(start with B1 everywhere; delete a B1 while feasible and faster), the
+compact MILP, and the Orbit-style MILP.  Greedy never uses B2 or Modswitch.
+
+\section{Results}
+
+\subsection{Optimal placements over the full input range}
+
+Table~\ref{tab:range} summarizes the exact optimum for both blocks.  The
+latency is piecewise constant in \(L_{\mathrm{init}}\): the MLP pays
+\(26\,069.95\)~ms for \(L_{\mathrm{init}}\le13\) and drops to
+\(21\,911.59\)~ms at \(14\), where no B1 is needed.  Attention has a step at
+\(L_{\mathrm{init}}=6\): it pays \(45\,698.27\)~ms for \(0\)--\(5\), then
+\(41\,537.67\)~ms for \(6\)--\(14\), because two B1 operations disappear.
+More initial level changes the optimal placement, not merely the budget.  The
+gains are \(7.32\%\)--\(22.11\%\) on MLP and \(14.68\%\)--\(22.44\%\) on
+attention.  Figure~\ref{fig:curve} shows the curves: the baseline is nearly
+flat, while the exact placement exploits each plateau.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Exact optimum by input-level range (\(L_{\max}=14\)).  Budget and
+utilisation vary within a range because \(L_{\mathrm{init}}\) is added to the
+budget.}
+\label{tab:range}
+\begin{tabular}{llrrrrrl}
+\toprule
+Block & \(L_{\mathrm{init}}\) & \(f\) (ms) & \#B1 & \#B2 & depth & budget & gain \\
+\midrule
+MLP       & 0--13 & 26\,069.9524 & 4 & 4 & 26 & 108--121 & 7.32--7.33\% \\
+MLP       & 14    & 21\,911.5924 & 0 & 4 & 26 & 66       & 22.11\% \\
+Attention & 0--5  & 45\,698.2664 & 10 & 8 & 62 & 244--249 & 14.68\% \\
+Attention & 6--14 & 41\,537.6664 & 6 & 8 & 62 & 194--202 & 22.44\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{latency_vs_linit.png}
+\caption{Estimated latency versus \(L_{\mathrm{init}}\) for the exact
+placement (solid) and the level-agnostic baseline (dashed).}
+\label{fig:curve}
+\end{figure}
+
+Table~\ref{tab:four} compares all four methods on attention.  The two exact
+formulations agree to four decimals.  Greedy is not merely suboptimal: it is
+\(38.7\%\)--\(53.7\%\) \emph{slower} than the baseline in all six attention
+cases, because deleting B1 operations one at a time cannot discover the
+combination of B2 and downward Modswitches that makes a placement cheap.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Four-method comparison on attention, \(L_{\max}=14\) (ms).  Gain is
+the exact latency reduction over the baseline.}
+\label{tab:four}
+\begin{tabular}{rrrrrr}
+\toprule
+\(L_{\mathrm{init}}\) & Orbit MILP & SciPy MILP & Greedy & Baseline & Gain \\
+\midrule
+1 & 45\,698.2664 & 45\,698.2664 & 82\,342.5385 & 53\,558.1718 & 14.68\% \\
+2 & 45\,698.2664 & 45\,698.2664 & 79\,784.7229 & 53\,558.1718 & 14.68\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Why the MILP is not used on transformers}
+
+Table~\ref{tab:scale} solves \(K\) chained attention+MLP blocks as one graph.
+The DP is exact at every \(K\) and its time grows linearly: \(0.02\)~s at
+\(K=1\), \(0.94\)~s at \(K=8\), \(7.96\)~s at \(K=24\) (\(1728\) nodes,
+\(1991\) edges).  The MILP is competitive at \(K=1\)--\(2\), needs \(22.3\)~s
+at \(K=4\), and hits the \(30\)~s limit at \(K=6\) and \(K=8\) with gaps of
+\(0.78\%\) and \(1.45\%\).  The incumbent already equals the DP optimum, but
+optimality is no longer certified.  This is the expected behavior of a
+big-\(M\) formulation: the LP relaxation barely constrains the bootstrap
+disjunction, and branch-and-bound re-explores similar level assignments in
+every block.  The transformer is not special in kind, only in size: chaining
+multiplies the number of copies of the same weak relaxation.  The MILP remains
+valuable as a certificate at small sizes, which is exactly how we use it.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Scaling on \(K\) chained attention+MLP blocks
+(\(L_{\mathrm{init}}=9\), \(L_{\max}=14\), MILP limit \(30\)~s).  ``same''
+means the MILP incumbent equals the DP optimum.}
+\label{tab:scale}
+\begin{tabular}{rrrrrrrr}
+\toprule
+\(K\) & nodes & edges & DP \(f\) & DP time & MILP \(f\) & MILP gap & MILP time \\
+\midrule
+1  & 72   & 82   & 67\,607.62  & 0.02~s & 67\,607.62  & 0 & 0.17~s \\
+2  & 144  & 165  & 135\,964.93 & 0.07~s & 135\,964.93 & 0 & 1.29~s \\
+4  & 288  & 331  & 272\,679.56 & 0.23~s & 272\,679.56 & 0 & 22.28~s \\
+6  & 432  & 497  & 409\,394.19 & 0.54~s & 409\,394.19 & 0.00779 & 30.08~s \\
+8  & 576  & 663  & 546\,108.82 & 0.94~s & 546\,108.82 & 0.01448 & 30.13~s \\
+12 & 864  & 995  & 819\,538.08 & 1.95~s & --- & --- & --- \\
+24 & 1728 & 1991 & 1\,639\,825.86 & 7.96~s & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Ablations and joint optimization}
+
+\textbf{Bootstrap2.} Re-solving with \(b(2)=10^7\), i.e.\ effectively
+forbidding B2, raises latency by \(12.08\%\) (MLP, \(L_{\mathrm{init}}=0\)),
+\(14.37\%\) (MLP, \(14\)), \(11.04\%\) (attention, \(0\)), and \(12.15\%\)
+(attention, \(6\)).  The solver replaces every B2 by more B1 operations: for
+example, attention at \(L_{\mathrm{init}}=0\) moves from \(10\) B1 \(+\) \(8\)
+B2 to \(23\) B1, and latency rises from \(45\,698.27\) to \(50\,743.20\)~ms.
+
+\textbf{Joint versus independent blocks.} Solving the two chained blocks
+jointly as one graph gives \(135\,964.93\)~ms, whereas optimizing each block
+independently at its own input level gives \(139\,375.84\)~ms, which is
+\(2.45\%\) slower.  The joint solution keeps the interface at level \(6\) and
+pays no refresh there, whereas the first block standalone ends at level \(0\).
+The interface level is a decision variable, not a boundary condition; treating
+blocks independently leaves this saving on the table.
+
+\section{Limitations}
+
+The model inherits the handout's cost abstraction.  Latencies are affine fits,
+not measurements on a particular FHE library, and the objective ignores noise
+growth, security parameters, key switching, rotations, and scale management;
+Orbit \cite{orbit} shows that rescale and bootstrap placement are coupled, an
+effect absent here because Modswitch is free.  The six-chain space is
+expressive for this handout but still assumes at most one refresh and one
+switch per edge, no refresh in the middle of an operator, and B2 only on
+\(8/16\)-ciphertext tensors.  The reported latencies are therefore estimates
+and relative comparisons, not end-to-end runtimes.
+
+The exact method depends on small treewidth.  The handout blocks and simple
+chains have width \(3\)--\(4\), but a Transformer with dense cross-block skip
+connections, cross-attention, or many-input operators can raise the width and
+make the tables exponential.  The method is exact and fast for the submitted
+graphs, not a claim about arbitrary FHE programs.  We optimize each
+\(L_{\mathrm{init}}\) separately, as the handout requires; one placement for an
+unknown input level would instead need a robust objective.
+
+\section{Conclusion}
+
+Bootstrapping placement is a small-treewidth discrete optimization problem,
+not a problem that needs a general-purpose MILP.  Modeling each placement by
+level and refresh variables turns the six chains into one cap constraint, and
+min-sum variable elimination solves the handout blocks exactly in
+milliseconds.  The resulting placements beat the level-agnostic baseline by
+\(14.68\%\)--\(22.44\%\) on attention and \(7.32\%\)--\(22.11\%\) on MLP, use
+B2 systematically, and benefit from joint block optimization.  Code, the
+pinned environment, and commands reproducing every number are at
+\url{https://github.com/ayx-dg/Automated-bootstrapping}, tag \texttt{final}.
+
+\begin{thebibliography}{9}
+\footnotesize
+\bibitem{handout} Course handout, \emph{Project Topic: Automated Bootstrapping
+Placement}, including the MLP/attention DAGs, latency table, and reference
+scorer.
+\bibitem{ckks} J.~H. Cheon, A.~Kim, M.~Kim, and Y.~Song, ``Homomorphic
+Encryption for Arithmetic of Approximate Numbers,'' \emph{ASIACRYPT}, 2017.
+\bibitem{orbit} J.~Zhou et al., ``Orbit: Optimizing Rescale and Bootstrap
+Placement with Integer Linear Programming Techniques for Secure Inference,''
+\emph{USENIX Security}, 2026.
+\end{thebibliography}
+
+\end{document}

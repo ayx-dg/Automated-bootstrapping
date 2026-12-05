@@ -16,10 +16,13 @@ numbers are shown, as required by Section 4.4 of the handout.
 """
 
 import argparse
+import glob
 import math
+import os
 
 import matplotlib
 matplotlib.use("Agg")
+import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
@@ -158,6 +161,46 @@ def figure(name, get_empty, l_init, l_max, filename, per_col):
                       title, subtitle, filename, per_col=per_col)
 
 
+def _serif_font():
+    """Return the best available Times-compatible serif font.
+
+    Matplotlib does not always scan the user font directory, so register the
+    Microsoft core fonts if they are installed before choosing a family.
+    """
+    for path in glob.glob(os.path.expanduser(
+            "~/.local/share/fonts/mscorefonts/*.[Tt][Tt][Ff]")):
+        fm.fontManager.addfont(path)
+    available = {f.name for f in fm.fontManager.ttflist}
+    for name in ("Times New Roman", "Nimbus Roman", "Liberation Serif"):
+        if name in available:
+            return name
+    return "serif"
+
+
+def plot_curves(filename="latency_vs_linit.png"):
+    """Plot f(L_init) for both blocks and both placements (report Figure 1)."""
+    plt.rcParams.update({"font.family": _serif_font(), "font.size": 9})
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.55), sharey=False)
+    for ax, (name, get_empty, get_baseline) in zip(axes, BLOCKS):
+        nodes, edges = get_empty()
+        xs = list(range(15))
+        opt = [metrics(nodes, edges, li)["latency"] for li in xs]
+        base = [baseline_latency(get_baseline, li) for li in xs]
+        ax.step(xs, opt, where="post", color="#1F4E79", lw=1.6,
+                label="exact placement")
+        ax.plot(xs, base, "--", color="#A6611A", lw=1.2, label="baseline")
+        ax.set_title(f"{name} block", fontsize=9)
+        ax.set_xlabel(r"$L_{\mathrm{init}}$", fontsize=9)
+        ax.set_ylabel("estimated latency (ms)", fontsize=9)
+        ax.set_xticks([0, 3, 6, 9, 12, 14])
+        ax.grid(alpha=0.25, lw=0.5)
+        ax.legend(frameon=False, fontsize=8, loc="best")
+    fig.tight_layout(pad=0.5)
+    fig.savefig(filename, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"[ok] wrote {filename}")
+
+
 def main():
     """Print the full-range tables and optionally write the figures."""
     ap = argparse.ArgumentParser(description=__doc__)
@@ -179,6 +222,7 @@ def main():
                   f"{m['util']:>7.4f} {base:>14.4f} {gain:>7.2f}%")
 
     if not args.no_figures:
+        plot_curves()
         figure("Attention", db.get_attn_empty, 1, 14, "attn_ilp_placement_l1.png", 10)
         figure("Attention", db.get_attn_empty, 9, 14, "attn_ilp_placement_l9.png", 10)
         figure("MLP", db.get_mlp_empty, 6, 14, "mlp_ilp_placement_l6.png", 7)
