@@ -6,8 +6,8 @@ and checks that each exact placement is accepted by ``evaluate_dag`` with the
 same cost.  It exits non-zero if any check fails.
 
 Run:
-    python validate_model.py            # fast checks (~10 s)
-    python validate_model.py --ilps     # also cross-check both MILPs (~1 min)
+    python validate_model.py            # fast checks (~15 s)
+    python validate_model.py --ilps     # also cross-check both MILPs (~20 s)
 """
 
 import argparse
@@ -259,6 +259,60 @@ def check_full_blocks():
         check(f"{name}, L_init=0..14: model cost equals scorer cost", not bad, str(bad))
 
 
+def check_transformer_interface():
+    """Independently enumerate the chains on the real 2-block handoff path."""
+    nodes, edges = S.build_transformer(2)
+    keep = {"b0_X_out_mlp", "b1_X_in_attn",
+            "b1_Conj_back_X_attn", "b1_X_div2_attn"}
+    ns = [n for n in nodes if n[0] in keep]
+    es = [e for e in edges if e[0] in keep and e[1] in keep]
+    compare_small("transformer K=2 interface chain (8-ct handoff)", ns, es)
+
+
+def check_union(with_ilps=False):
+    """Section 4.6 union: rebuild, re-score, and compare with the MILP."""
+    nodes, edges = db.get_union_empty()
+    bad = []
+    for li in (0, 5, 6, 9, 14):
+        summary, pn, pe = S.solve_placement(nodes, edges, li)
+        r = db.evaluate_dag(pn, pe, li, 14)
+        if (r is None or abs(r["latency"] - summary["latency"]) > 1e-6
+                or summary["width"] != 4):
+            bad.append(li)
+    check(f"union ({len(nodes)} nodes, {len(edges)} edges): DP accepted, width 4",
+          not bad, f"L_init={bad}" if bad else "")
+    if with_ilps:
+        import scipy_ilp as IL
+        for li in (0, 9, 14):
+            r, _, _ = IL.solve_scipy(nodes, edges, li, 14, time_limit=60)
+            s, _, _ = S.solve_placement(nodes, edges, li, 14)
+            check(f"SciPy MILP equals DP, union L_init={li}",
+                  abs(r["latency"] - s["latency"]) < 1e-4,
+                  f"{r['latency']:.4f} vs {s['latency']:.4f}, gap={r['gap']:.5f}")
+
+
+def check_transformers(with_ilps=False):
+    """Rebuild and re-score full chained Transformer DAGs with the scorer."""
+    for k in (1, 2, 4, 8):
+        nodes, edges = S.build_transformer(k)
+        summary, pn, pe = S.solve_placement(nodes, edges, 9, 14)
+        r = db.evaluate_dag(pn, pe, 9, 14)
+        ok = (r is not None
+              and abs(r["latency"] - summary["latency"]) < 1e-6
+              and summary["width"] == 4)
+        check(f"transformer K={k}: DP placement accepted, width 4", ok,
+              f"f={summary['latency']:.4f}, width={summary['width']}")
+    if with_ilps:
+        import scipy_ilp as IL
+        for k in (1, 2):
+            nodes, edges = S.build_transformer(k)
+            r, _, _ = IL.solve_scipy(nodes, edges, 9, 14, time_limit=60)
+            s, _, _ = S.solve_placement(nodes, edges, 9, 14)
+            check(f"SciPy MILP equals DP, transformer K={k}",
+                  abs(r["latency"] - s["latency"]) < 1e-4,
+                  f"{r['latency']:.4f} vs {s['latency']:.4f}")
+
+
 def check_ilps():
     import orbit_ilp as ORB
     import scipy_ilp as IL
@@ -290,6 +344,9 @@ def main():
     check_cnn_example()
     check_small_dags()
     check_full_blocks()
+    check_transformer_interface()
+    check_union(with_ilps=args.ilps)
+    check_transformers(with_ilps=args.ilps)
     if args.ilps:
         check_ilps()
     if FAILURES:

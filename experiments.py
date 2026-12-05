@@ -5,9 +5,10 @@ report.  All placements are produced by the exact min-sum solver in
 ``solver.py`` and re-scored with the handout's ``dag_builder.evaluate_dag``.
 
 Run:
+    python experiments.py speed              # solver speed: min-fill vs rescan
     python experiments.py scaling            # DP vs SciPy MILP on K blocks
     python experiments.py ablation           # Bootstrap2 on/off
-    python experiments.py joint              # joint vs independent K=2 chain
+    python experiments.py joint              # joint vs independent blocks
     python experiments.py all                # all of the above
 
 The MILP runs use a wall-clock limit (default 30 s); when the limit is hit the
@@ -25,11 +26,48 @@ import scipy_ilp as IL
 T1, T2 = S.T1, S.T2
 
 
+def _best_time(fn, repeats=3):
+    """Minimum wall-clock time of ``fn`` over a few runs (reduces noise)."""
+    times = []
+    for _ in range(repeats):
+        t = time.perf_counter()
+        out = fn()
+        times.append(time.perf_counter() - t)
+    return min(times), out
+
+
+def speed():
+    """Compare the static min-fill bucket DP with the dynamic min-degree DP.
+
+    The dynamic variant is the exact reference implementation that rescans
+    every remaining variable and every factor after each elimination; the fast
+    variant computes one min-fill order and then processes factor buckets.
+    """
+    print("instance        nodes  edges  width  minfill_s  dynamic_s  speedup")
+    cases = [("union", db.get_union_empty())]
+    cases += [(f"K={k}", S.build_transformer(k)) for k in (1, 2, 4, 8, 16, 24, 32)]
+    for name, (nodes, edges) in cases:
+        tf, sf = _best_time(lambda: S.solve_placement(nodes, edges, 9)[0])
+        td, sd = _best_time(lambda: S.solve_placement(nodes, edges, 9,
+                                                      order="dynamic")[0], 1)
+        assert abs(sf["latency"] - sd["latency"]) < 1e-6
+        print(f"{name:12s} {len(nodes):6d} {len(edges):6d} {sf['width']:6d} "
+              f"{tf:10.4f} {td:10.4f} {td/tf:7.1f}x")
+
+    print("\nlarge chains (fast solver only)")
+    print("instance        nodes  edges  width  minfill_s  latency")
+    for k in (64, 128, 192):
+        nodes, edges = S.build_transformer(k)
+        tf, sf = _best_time(lambda: S.solve_placement(nodes, edges, 9)[0])
+        print(f"K={k:<11d} {len(nodes):6d} {len(edges):6d} {sf['width']:6d} "
+              f"{tf:10.3f} {sf['latency']:11.2f}")
+
+
 def scaling(time_limit=30):
     """Compare exact DP and compact MILP on K chained attention+MLP blocks."""
     print("K  nodes  edges  DP_latency  DP_time  MILP_latency  MILP_gap  "
           "MILP_nodes  MILP_time  same")
-    for k in (1, 2, 4, 6, 8, 12, 24):
+    for k in (1, 2, 4, 6, 8, 12, 24, 32, 64):
         nodes, edges = S.build_transformer(k)
         t = time.time()
         s, _, _ = S.solve_placement(nodes, edges, 9, 14)
@@ -91,14 +129,18 @@ def joint():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("command", choices=("scaling", "ablation", "joint", "all"),
+    ap.add_argument("command",
+                    choices=("speed", "scaling", "ablation", "joint", "all"),
                     nargs="?", default="all")
     ap.add_argument("--time-limit", type=float, default=30.0,
                     help="MILP wall-clock limit in seconds (default 30)")
     args = ap.parse_args()
 
+    if args.command in ("speed", "all"):
+        print("=== Speed: static min-fill buckets vs dynamic min-degree rescan ===")
+        speed()
     if args.command in ("scaling", "all"):
-        print("=== Scaling: exact DP vs compact MILP (L_init=9, L_max=14) ===")
+        print("\n=== Scaling: exact DP vs compact MILP (L_init=9, L_max=14) ===")
         scaling(args.time_limit)
     if args.command in ("ablation", "all"):
         print("\n=== Ablation: Bootstrap2 disabled (t2=1e7) ===")

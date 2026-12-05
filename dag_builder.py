@@ -254,6 +254,24 @@ def get_attn_empty():
     return NODES, EDGES
 
 
+def get_union_empty():
+    """Section 4.6 union DAG: attention and MLP as one connected empty graph.
+
+    The attention output ``X_out_attn`` is the input of the MLP block, so it
+    feeds both ``Conj_X_mlp`` and the residual input ``Add_res_mlp`` (8
+    ciphertexts each).  The MLP's own ``X_in_mlp`` node is omitted: its block
+    input is the attention output, not an independent source.
+    """
+    attn_nodes, attn_edges = get_attn_empty()
+    mlp_nodes, mlp_edges = get_mlp_empty()
+    nodes = attn_nodes + [x for x in mlp_nodes if x[0] != "X_in_mlp"]
+    edges = list(attn_edges)
+    edges += [e for e in mlp_edges if e[0] != "X_in_mlp"]
+    edges.append(("X_out_attn", "Conj_X_mlp", 8))
+    edges.append(("X_out_attn", "Add_res_mlp", 8))
+    return nodes, edges
+
+
 def get_baseline():
     """Connected Attention + MLP baseline DAG (Bootstrap / Modswitch already inserted)."""
     NODES = [

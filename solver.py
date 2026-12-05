@@ -31,13 +31,16 @@ Run:
 """
 
 import argparse
+import heapq
+import time
+
 import numpy as np
 
 import dag_builder as db
 from dag_builder import (
     LATENCY, evaluate_dag, depth_of, budget_of,
-    get_attn_empty, get_mlp_empty,
-    get_mlp_baseline_inserted, get_attn_baseline_inserted,
+    get_attn_empty, get_mlp_empty, get_union_empty,
+    get_mlp_baseline_inserted, get_attn_baseline_inserted, get_baseline,
 )
 
 INF = 1e18
@@ -56,15 +59,175 @@ def _affine(f):
     return a, b
 
 
+def _elimination_order(dom, factors):
+    """Greedy min-fill elimination order on the primal factor graph.
+
+    A static order is computed once instead of rescanning every remaining
+    variable and every factor after each elimination.  The heap is lazy:
+    entries are recomputed on pop, so fill edges added by earlier eliminations
+    are always taken into account.  For the Transformer DAGs the induced width
+    stays at 4, so the order itself is a small fraction of the runtime.
+    """
+    adj = {v: set() for v in dom}
+    for vs, _ in factors:
+        for a in vs:
+            adj[a].update(x for x in vs if x != a)
+
+    def fill_count(v):
+        """Number of missing edges among the current neighbours of v."""
+        nb = list(adj[v])
+        missing = 0
+        for i, a in enumerate(nb):
+            na = adj[a]
+            for b in nb[i + 1:]:
+                if b not in na:
+                    missing += 1
+        return missing
+
+    seq, heap = 0, []
+    for v in dom:
+        heapq.heappush(heap, (fill_count(v), len(adj[v]),
+                              len(dom[v]), seq, v))
+        seq += 1
+
+    alive, order = set(dom), []
+    while alive:
+        fill, deg, dsize, _, v = heapq.heappop(heap)
+        if v not in alive:
+            continue
+        # The graph only gains edges, but both fill and degree can change in
+        # either direction when a neighbour is contracted.  Recompute and
+        # re-queue if the stored key is stale.
+        f2, d2 = fill_count(v), len(adj[v])
+        if f2 != fill or d2 != deg:
+            heapq.heappush(heap, (f2, d2, dsize, seq, v))
+            seq += 1
+            continue
+
+        order.append(v)
+        alive.remove(v)
+        nb = list(adj[v])
+        for i, a in enumerate(nb):
+            aa = adj[a]
+            for b in nb[i + 1:]:
+                if b not in aa:
+                    aa.add(b)
+                    adj[b].add(a)
+        for a in nb:
+            adj[a].discard(v)
+        del adj[v]
+        for a in nb:
+            if a in alive:
+                heapq.heappush(heap, (fill_count(a), len(adj[a]),
+                                      len(dom[a]), seq, a))
+                seq += 1
+    return order
+
+
+def _combine_bucket(bucket, v, dom):
+    """Sum the factors in one bucket and minimise over ``v``.
+
+    Returns the remaining scope, the argmin table (indexed by that scope,
+    in order) and the reduced factor value.
+    """
+    scope = [v]
+    for vs, _ in bucket:
+        for x in vs:
+            if x != v and x not in scope:
+                scope.append(x)
+    sc_pos = {x: j for j, x in enumerate(scope)}
+    shape = [len(dom[x]) for x in scope]
+    prod = np.zeros(shape, float)
+    for vs, arr in bucket:
+        # Move v to axis 0, then put every remaining axis where it belongs.
+        axes, full = [0] * len(scope), []
+        for j, x in enumerate(vs):
+            axes[sc_pos[x]] = j
+            full.append(shape[sc_pos[x]])
+        k = 0
+        for p, x in enumerate(scope):
+            if x not in vs:
+                axes[p] = len(vs) + k
+                full.append(1)
+                k += 1
+        prod += arr.reshape(full).transpose(axes)
+
+    return scope[1:], np.argmin(prod, axis=0), np.min(prod, axis=0)
+
+
+def _eliminate_static(dom, factors):
+    """Bucket elimination with one static min-fill order (fast path)."""
+    t0 = time.perf_counter()
+    order = _elimination_order(dom, factors)
+    t1 = time.perf_counter()
+    pos = {v: i for i, v in enumerate(order)}
+    buckets = [[] for _ in order]
+    for vs, arr in factors:
+        i = min(pos[v] for v in vs)
+        buckets[i].append((vs, arr))
+
+    back, width, total = {}, 0, 0.0
+    for i, v in enumerate(order):
+        bucket = buckets[i]
+        if not bucket:
+            back[v] = ((), np.array(0))
+            continue
+        new_scope, arg, value = _combine_bucket(bucket, v, dom)
+        back[v] = (new_scope, arg)
+        width = max(width, len(new_scope))
+        if new_scope:
+            j = min(pos[x] for x in new_scope)
+            buckets[j].append((new_scope, value))
+        else:
+            total += float(value)
+    return total, back, width, order, t1 - t0
+
+
+def _eliminate_dynamic(dom, factors):
+    """Reference order: rescan every factor for the min-degree variable.
+
+    Kept as a reproducible baseline for the speed comparison.  It is exact but
+    costs O(V^2) scope scans, which dominates on long chains.
+    """
+    remaining, back, width, order = set(dom), {}, 0, []
+    while remaining:
+        deg = {v: 0 for v in remaining}
+        for vs, _ in factors:
+            for v in vs:
+                deg[v] += len(vs) - 1
+        v = min(remaining, key=lambda x: (deg[x], len(dom[x]), str(x)))
+        bucket = [f for f in factors if v in f[0]]
+        factors = [f for f in factors if v not in f[0]]
+        remaining.remove(v)
+        order.append(v)
+        if not bucket:
+            back[v] = ((), np.array(0))
+            continue
+        new_scope, arg, value = _combine_bucket(bucket, v, dom)
+        back[v] = (new_scope, arg)
+        width = max(width, len(new_scope))
+        factors.append((new_scope, value))
+    total = sum(float(f[1]) for f in factors if not f[0])
+    return total, back, width, order, 0.0
+
+
 def solve_placement(nodes, edges, l_init, l_max=14, latency=None,
-                    t1=T1, t2=T2):
+                    t1=T1, t2=T2, order="minfill"):
     """Find the exact minimum-latency placement.
 
     Returns ``(summary, placed_nodes, placed_edges)``.  ``summary`` has
     ``latency``, ``l_in``, ``boot1``/``boot2`` (producers), ``width`` (largest
-    factor scope during elimination) and ``checked`` (model cost == scorer).
-    The handout scorer's ``None`` (level underflow) means infeasible.
+    factor scope during elimination), ``checked`` (model cost == scorer) and
+    phase timings.  The handout scorer's ``None`` (level underflow) means
+    infeasible.
+
+    The solver is min-sum variable elimination: a static min-fill order is
+    computed once on the primal factor graph, then each variable is eliminated
+    in a bucket.  This is linear in the number of nodes for a fixed treewidth;
+    chained Transformer blocks keep width 4.  ``order="dynamic"`` selects the
+    slower reference min-degree rescanning used only for the speed comparison.
     """
+    t_start = time.perf_counter()
     table = LATENCY if latency is None else latency
     names = [n for n, *_ in nodes]
     op = {n: o for n, o, *_ in nodes}
@@ -85,12 +248,12 @@ def solve_placement(nodes, edges, l_init, l_max=14, latency=None,
     for n in names:
         a, b = _affine(table[op[n]])
         var = ("R", n)
-        dom[var] = list(range(d[n], l_max + 1))
-        cost = np.array([a * x + b for x in dom[var]], float)
+        xs = np.arange(d[n], l_max + 1)
+        dom[var] = xs.tolist()
+        cost = a * xs + b
         if not preds[n]:                      # block input is fixed
-            cost = np.array([c if x == l_init else INF
-                             for c, x in zip(cost, dom[var])])
-        factors.append(([var], cost))
+            cost = np.where(xs == l_init, cost, INF)
+        factors.append(([var], cost.astype(float)))
     for u in names:
         if succ[u] and nct[u]:
             var = ("Y", u)
@@ -98,65 +261,28 @@ def solve_placement(nodes, edges, l_init, l_max=14, latency=None,
             costs = [0.0, nct[u] * t1, (nct[u] // 2) * t2]
             factors.append(([var], np.array(costs[:len(dom[var])], float)))
     for u, v, _ in edges:
-        ru, rv = dom[("R", u)], dom[("R", v)]
-        ys = dom.get(("Y", u), [0])
-        arr = np.zeros((len(ru), len(ys), len(rv)), float)
-        for i, r in enumerate(ru):
-            for j, y in enumerate(ys):
-                cap = l_max if y == 1 else (l_max - 1 if y == 2 else r - d[u])
-                for k, x in enumerate(rv):
-                    if x > cap:
-                        arr[i, j, k] = INF
+        ru = np.asarray(dom[("R", u)])
+        rv = np.asarray(dom[("R", v)])
+        ys = np.asarray(dom.get(("Y", u), [0]))
+        # cap[r, y] = output cap of producer u at input level r and choice y.
+        cap = np.where(ys[None, :] == 1, l_max,
+                       np.where(ys[None, :] == 2, l_max - 1, ru[:, None] - d[u]))
+        arr = np.where(rv[None, None, :] <= cap[:, :, None], 0.0, INF)
         vs = [("R", u)] + ([("Y", u)] if ("Y", u) in dom else []) + [("R", v)]
         factors.append((vs, arr))
 
-    # Bucket elimination with a min-degree order, keeping argmin pointers.
-    remaining, back = set(dom), {}
-    width = 0
-    while remaining:
-        deg = {v: 0 for v in remaining}
-        for vs, _ in factors:
-            for v in vs:
-                deg[v] += len(vs) - 1
-        v = min(remaining, key=lambda x: (deg[x], len(dom[x]), str(x)))
-        bucket = [f for f in factors if v in f[0]]
-        factors = [f for f in factors if v not in f[0]]
-        remaining.remove(v)
-        if not bucket:
-            continue
-        scope = []
-        for vs, _ in bucket:
-            for x in vs:
-                if x not in scope:
-                    scope.append(x)
-        shape = [len(dom[x]) for x in scope]
-        prod = np.zeros(shape, float)
-        for vs, arr in bucket:
-            idx = [scope.index(x) for x in vs]
-            rest = [i for i in range(len(scope)) if i not in idx]
-            full = [1] * len(scope)
-            for j, p in enumerate(idx):
-                full[j] = shape[p]
-            ar = arr.reshape(full)
-            axes = [0] * len(scope)
-            for j, p in enumerate(idx):
-                axes[p] = j
-            for k, p in enumerate(rest):
-                axes[p] = len(idx) + k
-            prod += np.broadcast_to(np.transpose(ar, axes), shape)
-        vi = scope.index(v)
-        new_scope = [x for i, x in enumerate(scope) if i != vi]
-        back[v] = (new_scope, np.argmin(prod, axis=vi))
-        factors.append((new_scope, np.min(prod, axis=vi)))
-        width = max(width, len(new_scope))
-
-    total = sum(float(f[1]) for f in factors if not f[0])
+    t_built = time.perf_counter()
+    if order == "dynamic":
+        total, back, width, elimination_order, order_s = _eliminate_dynamic(dom, factors)
+    else:
+        total, back, width, elimination_order, order_s = _eliminate_static(dom, factors)
+    t_eliminated = time.perf_counter()
     if total >= INF / 2:
         return None, [], []
 
     # Backtrack in reverse elimination order.
     assign = {}
-    for v in reversed(list(back)):
+    for v in reversed(elimination_order):
         scope, am = back[v]
         assign[v] = int(am) if not scope else int(am[tuple(assign[x] for x in scope)])
     levels = {n: dom[("R", n)][assign[("R", n)]] for n in names}
@@ -200,7 +326,11 @@ def solve_placement(nodes, edges, l_init, l_max=14, latency=None,
         "latency": res["latency"], "l_in": levels,
         "boot1": [u for u in names if boots.get(u) == 1],
         "boot2": [u for u in names if boots.get(u) == 2],
-        "width": width, "checked": True,
+        "width": width, "checked": True, "order": order,
+        "build_s": t_built - t_start,
+        "order_s": order_s,
+        "elim_s": t_eliminated - t_built - order_s,
+        "total_s": time.perf_counter() - t_start,
     }
     return summary, placed_nodes, placed_edges
 
@@ -292,6 +422,26 @@ def full_range():
                   f"{base:>14.4f} {gain:>7.2f}%")
 
 
+def union_range():
+    """Print the Section 4.6 union table, L_init = 0..14."""
+    nodes, edges = get_union_empty()
+    bn, be = get_baseline()
+    print(f"\n=== Attention + MLP union, {len(nodes)} nodes / {len(edges)} edges "
+          f"(L_max = 14) ===")
+    print(f"{'L_init':>6} {'latency':>14} {'#B1':>4} {'#B2':>4} {'#B':>4} "
+          f"{'depth':>6} {'budget':>7} {'util':>7} {'baseline':>14} {'gain':>8} "
+          f"{'time':>8}")
+    for li in range(15):
+        s, pn, pe = solve_placement(nodes, edges, li)
+        b1, b2, budget = budget_of(pn, pe, li, 14)
+        depth = depth_of(pn, pe)
+        base = evaluate_dag(bn, be, li, 14, LATENCY)["latency"]
+        gain = (base - s["latency"]) / base * 100
+        print(f"{li:>6} {s['latency']:>14.4f} {b1:>4} {b2:>4} {b1+b2:>4} "
+              f"{depth:>6} {budget:>7} {depth/budget:>7.4f} "
+              f"{base:>14.4f} {gain:>7.2f}% {s['total_s']:>7.3f}s")
+
+
 def build_transformer(blocks):
     """Chain K attention+MLP blocks, each handing its output to the next."""
     nodes, edges = [], []
@@ -311,16 +461,15 @@ def build_transformer(blocks):
 
 def chain(blocks, l_init):
     """Solve a chained Transformer exactly and print its summary."""
-    import time
     nodes, edges = build_transformer(blocks)
-    t = time.time()
     s, pn, pe = solve_placement(nodes, edges, l_init)
     b1, b2, budget = budget_of(pn, pe, l_init, 14)
     print(f"K={blocks} nodes={len(nodes)} edges={len(edges)} "
           f"latency={s['latency']:.4f} ms #B1={b1} #B2={b2} "
           f"depth={depth_of(pn, pe)} budget={budget} "
-          f"width={s['width']} time={time.time()-t:.2f}s "
-          f"scorer={s['checked']}")
+          f"width={s['width']} time={s['total_s']:.3f}s "
+          f"(build {s['build_s']:.3f}s / order {s['order_s']:.3f}s / "
+          f"elim {s['elim_s']:.3f}s) scorer={s['checked']}")
 
 
 def main():
@@ -328,10 +477,14 @@ def main():
     ap.add_argument("--chain", type=int, metavar="K",
                     help="solve K chained attention+MLP blocks exactly")
     ap.add_argument("--l-init", type=int, default=9,
-                    help="input level for --chain (default 9)")
+                    help="input level for --chain/--union (default 9)")
+    ap.add_argument("--union", action="store_true",
+                    help="print the Section 4.6 attention+MLP union table")
     args = ap.parse_args()
     if args.chain:
         chain(args.chain, args.l_init)
+    elif args.union:
+        union_range()
     else:
         full_range()
 

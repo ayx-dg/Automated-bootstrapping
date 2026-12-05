@@ -161,6 +161,19 @@ def figure(name, get_empty, l_init, l_max, filename, per_col):
                       title, subtitle, filename, per_col=per_col)
 
 
+def combine_panels(files, labels, filename):
+    """Put two placed-block figures side by side for the report."""
+    fig, axes = plt.subplots(1, len(files), figsize=(13, 3.5))
+    for ax, path, label in zip(axes, files, labels):
+        ax.imshow(plt.imread(path))
+        ax.set_title(label, fontsize=8)
+        ax.axis("off")
+    fig.tight_layout(pad=0.2)
+    fig.savefig(filename, dpi=300, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    print(f"[ok] wrote {filename}")
+
+
 def _serif_font():
     """Return the best available Times-compatible serif font.
 
@@ -227,6 +240,10 @@ def main():
         figure("Attention", db.get_attn_empty, 9, 14, "attn_ilp_placement_l9.png", 10)
         figure("MLP", db.get_mlp_empty, 6, 14, "mlp_ilp_placement_l6.png", 7)
         figure("MLP", db.get_mlp_empty, 14, 14, "mlp_ilp_placement_l14.png", 7)
+        combine_panels(["attn_ilp_placement_l1.png", "attn_ilp_placement_l9.png"],
+                       ["(a) attention, $L_{init}=1$",
+                        "(b) attention, $L_{init}=9$"],
+                       "attn_placement_panels.png")
 
 
 if __name__ == "__main__":
