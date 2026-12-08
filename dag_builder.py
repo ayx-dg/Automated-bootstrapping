@@ -705,9 +705,12 @@ def _topological_order(NODES, EDGES):
 def _bootstrap_cipher_from_edges(NODES, EDGES):
     """Map each Bootstrap node to the #cipher on its unique input edge.
 
-    Raises ValueError if the node has zero or multiple input edges.
+    Raises ValueError if the node has zero or multiple input edges, or if a
+    Bootstrap2 reads an edge whose #cipher is not 8 or 16 (the handout only
+    defines the two-ciphertext refresh there).
     """
-    bs_names = {n for n, op, *_ in NODES
+    op_of = {n: op for n, op, *_ in NODES}
+    bs_names = {n for n, op in op_of.items()
                 if op in ("Bootstrap1", "Bootstrap2")}
     cts = {n: [] for n in bs_names}
     for u, v, ct in EDGES:
@@ -721,7 +724,13 @@ def _bootstrap_cipher_from_edges(NODES, EDGES):
                 f"Bootstrap node '{n}' must have exactly one input edge "
                 f"(found {len(lst)})."
             )
-        result[n] = lst[0]
+        ct = lst[0]
+        if op_of[n] == "Bootstrap2" and ct not in (8, 16):
+            raise ValueError(
+                f"Bootstrap2 node '{n}' reads an edge with #cipher {ct}; "
+                f"Bootstrap2 is only valid on 8- or 16-ciphertext edges."
+            )
+        result[n] = ct
     return result
 
 
@@ -744,7 +753,8 @@ def evaluate_dag(NODES, EDGES, l_init, l_max, latency=None):
     Every operator of NODES must have a latency function in the table.  A
     missing one raises ValueError -- it is a typo or an operator that was never
     measured, not a free operator; write a function returning 0.0 for an
-    operator that is genuinely free.
+    operator that is genuinely free.  A Bootstrap2 on an edge whose #cipher is
+    not 8 or 16 also raises ValueError (it is not a valid placement).
 
     Returns {'l_in', 'l_out', 'edge_lvl', 'latency'}, or None on level underflow.
     """
@@ -817,7 +827,8 @@ def budget_of(NODES, EDGES, l_init, l_max):
     """budget = #B1 * L_max + #B2 * (L_max - 1) + L_init.
 
     #B1 = sum of #cipher on Bootstrap1 input edges;
-    #B2 = sum of #cipher/2 on Bootstrap2 input edges.
+    #B2 = sum of #cipher/2 on Bootstrap2 input edges.  A Bootstrap2 on an edge
+    with #cipher not in (8, 16) raises ValueError (invalid placement).
     """
     bs_ct = _bootstrap_cipher_from_edges(NODES, EDGES)
 

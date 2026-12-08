@@ -193,6 +193,17 @@ def check_scorer_rules():
           and r["edge_lvl"][("b2", "v")] == 13,
           f"f={r['latency']:.4f} level={r['edge_lvl'][('b2', 'v')]}")
 
+    ns = [("u", "Identity", 0, ""), ("b2", "Bootstrap2", 0, ""),
+          ("v", "Identity", 0, "")]
+    es = [("u", "b2", 4), ("b2", "v", 4)]
+    try:
+        db.evaluate_dag(ns, es, 0, 14)
+    except ValueError:
+        rejected = True
+    else:
+        rejected = False
+    check("Bootstrap2 on a non-8/16-ciphertext edge is rejected", rejected)
+
     ns = [("u", "PCMM3", 2, ""), ("v", "Identity", 0, "")]
     check("level underflow is infeasible",
           db.evaluate_dag(ns, [("u", "v", 16)], 0, 14) is None)

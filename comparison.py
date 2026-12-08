@@ -1,7 +1,7 @@
 """Greedy versus baseline comparison on the attention block.
 
 Reproduces the two right-hand columns of Table 1 in the report: for
-``L_init = 1, 2`` and ``L_max = 14, 15, 16`` it prints the estimated latency
+``L_init = 1, 2`` and ``L_max = 14`` it prints the estimated latency
 of the handout's level-agnostic baseline and of the B1-only greedy solver in
 ``solver.py``.  The exact ILP results in the same table are produced by
 ``python scipy_ilp.py --compare``.
@@ -18,7 +18,9 @@ def main():
     for l_init in (1, 2):
         print(f"L_init = {l_init}")
 
-        for l_max in range(14, 17):
+        # L_max is fixed at 14 by the handout (Section 4.3); the latency fits
+        # are only valid for l <= 14, so no larger L_max is scored here.
+        for l_max in (14,):
             nodes, edges = get_attn_baseline_inserted()
             baseline = evaluate_dag(nodes, edges, l_init, l_max, LATENCY)
 
