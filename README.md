@@ -58,10 +58,10 @@ Prefix commands with `uv run`, or activate `.venv` once with
 plain `pip`; `uv.lock` is the pinned environment used for the submitted
 results.
 
-The DOCX build additionally needs `pandoc`, LibreOffice (`soffice`) and a LaTeX
-installation (`pdflatex`, `pdftoppm`).  The report itself is
-`final_report.md`; `build_report.py` flattens its mathematics and drives
-pandoc, `format_docx.py` and the PDF export.
+`final_report.md` is the report source; `final_report.docx` and
+`final_report.pdf` are the prebuilt submission.  Nothing in the numerical
+results depends on the document toolchain, and no report build step is needed
+to reproduce them.
 
 ## Reproducing the results in the report
 
@@ -263,20 +263,7 @@ Writes `latency_vs_linit.png` (Figure 1), the four compact placed-block figures
 side).  Every figure shows every node, every inserted operator (orange = B1/B2,
 blue = Modswitch), the delivered level of every edge, and the summary numbers.
 
-### 11. Build the report
-
-```sh
-python build_report.py --pdf
-```
-
-Builds `final_report.docx` from `final_report.md` and exports the PDF preview.
-`build_report.py` converts inline formulas to Unicode text and renders the two
-display formulas with LaTeX, because the DOCX is otherwise portable but the
-local LibreOffice has no math component.  `format_docx.py` enforces A4, 2.5 cm
-margins, Times New Roman 12 pt, single spacing, compact captions and ruled
-tables.  The result is 4 pages of main text plus references on page 5.
-
-### 12. Handout utility figures (optional)
+### 11. Handout utility figures (optional)
 
 ```sh
 python dag_builder.py
@@ -302,7 +289,6 @@ Regenerates `mlp_empty_dag.png`, `attn_empty_dag.png`,
 - `dag_solver_example.py` — handout reference example and brute-force template
 - `final_report.md` — report source
 - `final_report.docx`, `final_report.pdf` — submitted report and PDF preview
-- `build_report.py`, `format_docx.py` — reproducible DOCX/PDF build
 - `pyproject.toml`, `uv.lock` — pinned Python environment
 - `requirements.txt` — plain-pip dependency list
 
