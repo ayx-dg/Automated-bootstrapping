@@ -1,0 +1,129 @@
+flowchart TB
+  X_in_attn["X_in · Identity [B1]"]
+  Conj_back_X_attn["Conj_back_X · Conjugate back"]
+  X_div2_attn["X_div2 · Mul"]
+  V_Wv_attn["V_Wv · PCMM1"]
+  Conj_V_attn["Conj_V · Conjugate"]
+  Q_Wq_attn["Q_Wq · PCMM1"]
+  K_Wk_attn["K_Wk · PCMM1"]
+  QK_mul_attn["QK_mul · CCMM1 [B2]"]
+  qk_div2_attn["qk_div2 · Mul"]
+  qk_affine_attn["qk_affine · Mul"]
+  exp_y_attn["exp_y · PolyEval1 [B2]"]
+  mask_y_attn["mask_y · Mul"]
+  iter1_y_sq_attn["iter1_y_sq · Mul"]
+  iter1_sum_s_attn["iter1_sum_s · Sum"]
+  iter1_affine_s_attn["iter1_affine_s · Mul"]
+  iter1_invsqrt_attn["iter1_invsqrt · PolyEval3 [B1]"]
+  iter1_ylam_attn["iter1_ylam · Mul"]
+  iter1_y_sq2_attn["iter1_y_sq2 · Mul"]
+  iter2_y_sq_attn["iter2_y_sq · Mul"]
+  iter2_sum_s_attn["iter2_sum_s · Sum"]
+  iter2_affine_s_attn["iter2_affine_s · Mul"]
+  iter2_invsqrt_attn["iter2_invsqrt · PolyEval2 [B1]"]
+  iter2_ylam_attn["iter2_ylam · Mul"]
+  iter2_y_sq2_attn["iter2_y_sq2 · Mul"]
+  iter3_y_sq_attn["iter3_y_sq · Mul"]
+  iter3_sum_s_attn["iter3_sum_s · Sum"]
+  iter3_affine_s_attn["iter3_affine_s · Mul"]
+  iter3_invsqrt_attn["iter3_invsqrt · PolyEval2 [B1]"]
+  iter3_ylam_attn["iter3_ylam · Mul"]
+  iter3_S_attn["iter3_S · Mul"]
+  conj_S_attn["conj_S · Conjugate"]
+  S_mask_attn["S_mask · Mul"]
+  conj_back_S_attn["conj_back_S · Conjugate back"]
+  SV_mul_attn["SV_mul · CCMM2 [B1]"]
+  rotate_SV_attn["rotate_SV · Rotate"]
+  x_SV_Wo_attn["x_SV_Wo · PCMM2"]
+  x_mask_attn["x_mask · Mul"]
+  add_out_attn["add_out · Add"]
+  x_mask2_attn["x_mask2 · Mul"]
+  sum_mu_attn["sum_mu · Sum"]
+  mask_mu_attn["mask_mu · Mul"]
+  div_768_attn["div_768 · Mul"]
+  add_z_attn["add_z · Add"]
+  mul_z_sq_attn["mul_z_sq · Mul"]
+  sum_y_attn["sum_y · Sum"]
+  mul_var_attn["mul_var · Mul [B1]"]
+  invsqrt_var_attn["invsqrt_var · PolyEval2"]
+  mask_lam_attn["mask_lam · Mul"]
+  mul_z_gamma_attn["mul_z_gamma · Mul"]
+  mul_X_out_attn["mul_X_out · Mul"]
+  X_out_attn["X_out · Identity"]
+  classDef b1 fill:#FDE2B6,stroke:#B9741A,stroke-width:2px
+  classDef b2 fill:#F6C98B,stroke:#95550A,stroke-width:2px
+  class SV_mul_attn,X_in_attn,iter1_invsqrt_attn,iter2_invsqrt_attn,iter3_invsqrt_attn,mul_var_attn b1
+  class QK_mul_attn,exp_y_attn b2
+  X_in_attn --> |B1+M6| Conj_back_X_attn
+  X_in_attn --> |B1+M4| V_Wv_attn
+  X_in_attn --> |B1+M6| Q_Wq_attn
+  X_in_attn --> |B1+M6| K_Wk_attn
+  Conj_back_X_attn --> X_div2_attn
+  V_Wv_attn --> Conj_V_attn
+  Q_Wq_attn --> QK_mul_attn
+  K_Wk_attn --> QK_mul_attn
+  Conj_V_attn -.-> SV_mul_attn
+  QK_mul_attn --> |B2+M7| qk_div2_attn
+  qk_div2_attn --> qk_affine_attn
+  qk_affine_attn --> exp_y_attn
+  exp_y_attn --> |B2+M12| mask_y_attn
+  mask_y_attn --> |M10| iter1_y_sq_attn
+  mask_y_attn -.-> iter1_ylam_attn
+  iter1_y_sq_attn --> iter1_sum_s_attn
+  iter1_sum_s_attn --> iter1_affine_s_attn
+  iter1_affine_s_attn --> iter1_invsqrt_attn
+  iter1_invsqrt_attn --> |B1+M11| iter1_ylam_attn
+  iter1_ylam_attn --> iter1_y_sq2_attn
+  iter1_y_sq2_attn --> |M7| iter2_y_sq_attn
+  iter1_y_sq2_attn -.-> iter2_ylam_attn
+  iter2_y_sq_attn --> iter2_sum_s_attn
+  iter2_sum_s_attn --> iter2_affine_s_attn
+  iter2_affine_s_attn --> iter2_invsqrt_attn
+  iter2_invsqrt_attn --> |B1+M9| iter2_ylam_attn
+  iter2_ylam_attn --> iter2_y_sq2_attn
+  iter2_y_sq2_attn --> iter3_y_sq_attn
+  iter2_y_sq2_attn -.-> |M5| iter3_ylam_attn
+  iter3_y_sq_attn --> iter3_sum_s_attn
+  iter3_sum_s_attn --> iter3_affine_s_attn
+  iter3_affine_s_attn --> iter3_invsqrt_attn
+  iter3_invsqrt_attn --> |B1+M5| iter3_ylam_attn
+  iter3_ylam_attn --> iter3_S_attn
+  iter3_S_attn --> conj_S_attn
+  conj_S_attn --> S_mask_attn
+  S_mask_attn --> conj_back_S_attn
+  conj_back_S_attn --> SV_mul_attn
+  SV_mul_attn --> |B1+M8| rotate_SV_attn
+  rotate_SV_attn --> x_SV_Wo_attn
+  x_SV_Wo_attn --> x_mask_attn
+  x_mask_attn --> add_out_attn
+  X_div2_attn -.-> add_out_attn
+  add_out_attn --> x_mask2_attn
+  x_mask2_attn --> sum_mu_attn
+  x_mask2_attn -.-> |M2| add_z_attn
+  sum_mu_attn --> mask_mu_attn
+  mask_mu_attn --> div_768_attn
+  div_768_attn --> add_z_attn
+  add_z_attn --> mul_z_sq_attn
+  add_z_attn --> mul_z_gamma_attn
+  mul_z_sq_attn --> sum_y_attn
+  sum_y_attn --> mul_var_attn
+  mul_var_attn --> |B1+M7| invsqrt_var_attn
+  invsqrt_var_attn --> mask_lam_attn
+  mask_lam_attn --> mul_X_out_attn
+  mul_z_gamma_attn -.-> mul_X_out_attn
+  mul_X_out_attn --> X_out_attn
+  linkStyle 0 stroke:#B9741A,stroke-width:2.5px
+  linkStyle 1 stroke:#B9741A,stroke-width:2.5px
+  linkStyle 2 stroke:#B9741A,stroke-width:2.5px
+  linkStyle 3 stroke:#B9741A,stroke-width:2.5px
+  linkStyle 9 stroke:#95550A,stroke-width:2.5px
+  linkStyle 12 stroke:#95550A,stroke-width:2.5px
+  linkStyle 13 stroke:#2F6DB0,stroke-width:2.5px
+  linkStyle 18 stroke:#B9741A,stroke-width:2.5px
+  linkStyle 20 stroke:#2F6DB0,stroke-width:2.5px
+  linkStyle 25 stroke:#B9741A,stroke-width:2.5px
+  linkStyle 28 stroke:#2F6DB0,stroke-width:2.5px
+  linkStyle 32 stroke:#B9741A,stroke-width:2.5px
+  linkStyle 38 stroke:#B9741A,stroke-width:2.5px
+  linkStyle 45 stroke:#2F6DB0,stroke-width:2.5px
+  linkStyle 53 stroke:#B9741A,stroke-width:2.5px

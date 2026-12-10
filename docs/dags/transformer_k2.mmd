@@ -1,0 +1,12 @@
+flowchart LR
+  attn0["Attention block 0<br/>6 B1 · 2 B2 · 13 M"]
+  mlp0["MLP block 0<br/>2 B1 · 1 B2 · 4 M"]
+  attn1["Attention block 1<br/>5 B1 · 2 B2 · 12 M"]
+  mlp1["MLP block 1<br/>1 B1 · 1 B2 · 3 M"]
+  classDef attn fill:#E8F0FA,stroke:#2F6DB0,stroke-width:2px
+  classDef mlp fill:#EAF3E6,stroke:#4F7A45,stroke-width:2px
+  class attn0,attn1 attn
+  class mlp0,mlp1 mlp
+  attn0 -->|"L=0"| mlp0
+  mlp0 -->|"L=6, no refresh"| attn1
+  attn1 -->|"L=0"| mlp1

@@ -1,0 +1,55 @@
+flowchart TB
+  X_in_mlp["X_in · Identity"]
+  Conj_X_mlp["Conj_X · Conjugate [B1]"]
+  Mul_mask_mlp["Mul_mask · Mul"]
+  PCMM3_mlp["PCMM3 · PCMM3"]
+  Mul_affine_mlp["Mul_affine · Mul"]
+  GELU_mlp["GELU · PolyEval4"]
+  PCMM4_mlp["PCMM4 · PCMM4"]
+  Add_res_mlp["Add_res · Add [B2]"]
+  x_mask2_mlp["x_mask2 · Mul"]
+  sum_mu_mlp["sum_mu · Sum"]
+  mask_mu_mlp["mask_mu · Mul"]
+  div_768_mlp["div_768 · Mul"]
+  add_z_mlp["add_z · Add"]
+  mul_z_sq_mlp["mul_z_sq · Mul"]
+  sum_y_mlp["sum_y · Sum"]
+  mul_var_mlp["mul_var · Mul"]
+  invsqrt_var_mlp["invsqrt_var · PolyEval2"]
+  mask_lam_mlp["mask_lam · Mul"]
+  mul_z_gamma_mlp["mul_z_gamma · Mul"]
+  mul_X_out_mlp["mul_X_out · Mul"]
+  X_out_mlp["X_out · Identity"]
+  classDef b1 fill:#FDE2B6,stroke:#B9741A,stroke-width:2px
+  classDef b2 fill:#F6C98B,stroke:#95550A,stroke-width:2px
+  class Conj_X_mlp b1
+  class Add_res_mlp b2
+  X_in_mlp --> |M0| Conj_X_mlp
+  Conj_X_mlp --> |B1| Mul_mask_mlp
+  Mul_mask_mlp --> PCMM3_mlp
+  PCMM3_mlp --> Mul_affine_mlp
+  Mul_affine_mlp --> GELU_mlp
+  GELU_mlp --> PCMM4_mlp
+  PCMM4_mlp --> Add_res_mlp
+  X_in_mlp -.-> |M0| Add_res_mlp
+  Add_res_mlp --> |B2+M12| x_mask2_mlp
+  x_mask2_mlp --> sum_mu_mlp
+  x_mask2_mlp -.-> |M9| add_z_mlp
+  sum_mu_mlp --> mask_mu_mlp
+  mask_mu_mlp --> div_768_mlp
+  div_768_mlp --> add_z_mlp
+  add_z_mlp --> mul_z_sq_mlp
+  add_z_mlp --> |M2| mul_z_gamma_mlp
+  mul_z_sq_mlp --> sum_y_mlp
+  sum_y_mlp --> mul_var_mlp
+  mul_var_mlp --> invsqrt_var_mlp
+  invsqrt_var_mlp --> mask_lam_mlp
+  mask_lam_mlp --> mul_X_out_mlp
+  mul_z_gamma_mlp -.-> mul_X_out_mlp
+  mul_X_out_mlp --> X_out_mlp
+  linkStyle 0 stroke:#2F6DB0,stroke-width:2.5px
+  linkStyle 1 stroke:#B9741A,stroke-width:2.5px
+  linkStyle 7 stroke:#2F6DB0,stroke-width:2.5px
+  linkStyle 8 stroke:#95550A,stroke-width:2.5px
+  linkStyle 10 stroke:#2F6DB0,stroke-width:2.5px
+  linkStyle 15 stroke:#2F6DB0,stroke-width:2.5px

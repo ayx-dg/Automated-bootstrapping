@@ -19,183 +19,45 @@ repository is self-contained.  The final report is
 
 ## Benchmark DAGs
 
-The two computation graphs used in the report. Each box is one operator
-(`node · operator`); solid arrows are data dependencies and dotted arrows are
-long residual/skip edges. The level cost `d_v` and ciphertext count `#ct` are
-stored in `dag_builder.py`; `python dag_mermaid.py` prints the Mermaid source
-below.  In the attention graph, `iter1`/`iter2`/`iter3` are the three softmax
-iterations, and `Q_Wq`, `K_Wk`, `V_Wv` are the query/key/value projections.
+The solved placement at `L_init=1`. Orange/brown nodes are producers with an
+inserted B1/B2; blue edges are Modswitches, labelled with the level they
+restore (`M6`). An edge label such as `B1+M6` means B1 followed by a Modswitch
+to level 6; a dash-dotted edge is a long residual/skip edge. The summary on
+each row gives the number of inserted operators and the latency; click a row
+to expand it.
 
-### MLP block (21 operators)
+GitHub does not render Mermaid inside a collapsed `<details>` block, so the
+checked-in SVGs are pre-rendered from the Mermaid source in `docs/dags/`
+(regenerate with `python dag_mermaid.py`).
 
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 12, "rankSpacing": 18}, "themeVariables": {"fontSize": "12px"}}}%%
-flowchart TB
-  X_in_mlp["X_in · Identity"]
-  Conj_X_mlp["Conj_X · Conjugate"]
-  Mul_mask_mlp["Mul_mask · Mul"]
-  PCMM3_mlp["PCMM3 · PCMM3"]
-  Mul_affine_mlp["Mul_affine · Mul"]
-  GELU_mlp["GELU · PolyEval4"]
-  PCMM4_mlp["PCMM4 · PCMM4"]
-  Add_res_mlp["Add_res · Add"]
-  x_mask2_mlp["x_mask2 · Mul"]
-  sum_mu_mlp["sum_mu · Sum"]
-  mask_mu_mlp["mask_mu · Mul"]
-  div_768_mlp["div_768 · Mul"]
-  add_z_mlp["add_z · Add"]
-  mul_z_sq_mlp["mul_z_sq · Mul"]
-  sum_y_mlp["sum_y · Sum"]
-  mul_var_mlp["mul_var · Mul"]
-  invsqrt_var_mlp["invsqrt_var · PolyEval2"]
-  mask_lam_mlp["mask_lam · Mul"]
-  mul_z_gamma_mlp["mul_z_gamma · Mul"]
-  mul_X_out_mlp["mul_X_out · Mul"]
-  X_out_mlp["X_out · Identity"]
-  X_in_mlp --> Conj_X_mlp
-  Conj_X_mlp --> Mul_mask_mlp
-  Mul_mask_mlp --> PCMM3_mlp
-  PCMM3_mlp --> Mul_affine_mlp
-  Mul_affine_mlp --> GELU_mlp
-  GELU_mlp --> PCMM4_mlp
-  PCMM4_mlp --> Add_res_mlp
-  X_in_mlp -.-> Add_res_mlp
-  Add_res_mlp --> x_mask2_mlp
-  x_mask2_mlp --> sum_mu_mlp
-  x_mask2_mlp -.-> add_z_mlp
-  sum_mu_mlp --> mask_mu_mlp
-  mask_mu_mlp --> div_768_mlp
-  div_768_mlp --> add_z_mlp
-  add_z_mlp --> mul_z_sq_mlp
-  add_z_mlp --> mul_z_gamma_mlp
-  mul_z_sq_mlp --> sum_y_mlp
-  sum_y_mlp --> mul_var_mlp
-  mul_var_mlp --> invsqrt_var_mlp
-  invsqrt_var_mlp --> mask_lam_mlp
-  mask_lam_mlp --> mul_X_out_mlp
-  mul_z_gamma_mlp -.-> mul_X_out_mlp
-  mul_X_out_mlp --> X_out_mlp
-```
+<details>
+<summary><b>MLP block — L_init=1: 1 B1 · 1 B2 · 4 M · 26,069.95 ms</b></summary>
 
-### Attention block (51 operators)
+<img src="docs/dags/mlp_placement.svg" width="360" alt="MLP DAG with the solved B1, B2 and Modswitch placement at L_init=1">
 
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 12, "rankSpacing": 18}, "themeVariables": {"fontSize": "12px"}}}%%
-flowchart TB
-  X_in_attn["X_in · Identity"]
-  Conj_back_X_attn["Conj_back_X · Conjugate back"]
-  X_div2_attn["X_div2 · Mul"]
-  V_Wv_attn["V_Wv · PCMM1"]
-  Conj_V_attn["Conj_V · Conjugate"]
-  Q_Wq_attn["Q_Wq · PCMM1"]
-  K_Wk_attn["K_Wk · PCMM1"]
-  QK_mul_attn["QK_mul · CCMM1"]
-  qk_div2_attn["qk_div2 · Mul"]
-  qk_affine_attn["qk_affine · Mul"]
-  exp_y_attn["exp_y · PolyEval1"]
-  mask_y_attn["mask_y · Mul"]
-  iter1_y_sq_attn["iter1_y_sq · Mul"]
-  iter1_sum_s_attn["iter1_sum_s · Sum"]
-  iter1_affine_s_attn["iter1_affine_s · Mul"]
-  iter1_invsqrt_attn["iter1_invsqrt · PolyEval3"]
-  iter1_ylam_attn["iter1_ylam · Mul"]
-  iter1_y_sq2_attn["iter1_y_sq2 · Mul"]
-  iter2_y_sq_attn["iter2_y_sq · Mul"]
-  iter2_sum_s_attn["iter2_sum_s · Sum"]
-  iter2_affine_s_attn["iter2_affine_s · Mul"]
-  iter2_invsqrt_attn["iter2_invsqrt · PolyEval2"]
-  iter2_ylam_attn["iter2_ylam · Mul"]
-  iter2_y_sq2_attn["iter2_y_sq2 · Mul"]
-  iter3_y_sq_attn["iter3_y_sq · Mul"]
-  iter3_sum_s_attn["iter3_sum_s · Sum"]
-  iter3_affine_s_attn["iter3_affine_s · Mul"]
-  iter3_invsqrt_attn["iter3_invsqrt · PolyEval2"]
-  iter3_ylam_attn["iter3_ylam · Mul"]
-  iter3_S_attn["iter3_S · Mul"]
-  conj_S_attn["conj_S · Conjugate"]
-  S_mask_attn["S_mask · Mul"]
-  conj_back_S_attn["conj_back_S · Conjugate back"]
-  SV_mul_attn["SV_mul · CCMM2"]
-  rotate_SV_attn["rotate_SV · Rotate"]
-  x_SV_Wo_attn["x_SV_Wo · PCMM2"]
-  x_mask_attn["x_mask · Mul"]
-  add_out_attn["add_out · Add"]
-  x_mask2_attn["x_mask2 · Mul"]
-  sum_mu_attn["sum_mu · Sum"]
-  mask_mu_attn["mask_mu · Mul"]
-  div_768_attn["div_768 · Mul"]
-  add_z_attn["add_z · Add"]
-  mul_z_sq_attn["mul_z_sq · Mul"]
-  sum_y_attn["sum_y · Sum"]
-  mul_var_attn["mul_var · Mul"]
-  invsqrt_var_attn["invsqrt_var · PolyEval2"]
-  mask_lam_attn["mask_lam · Mul"]
-  mul_z_gamma_attn["mul_z_gamma · Mul"]
-  mul_X_out_attn["mul_X_out · Mul"]
-  X_out_attn["X_out · Identity"]
-  X_in_attn --> Conj_back_X_attn
-  X_in_attn --> V_Wv_attn
-  X_in_attn --> Q_Wq_attn
-  X_in_attn --> K_Wk_attn
-  Conj_back_X_attn --> X_div2_attn
-  V_Wv_attn --> Conj_V_attn
-  Q_Wq_attn --> QK_mul_attn
-  K_Wk_attn --> QK_mul_attn
-  Conj_V_attn -.-> SV_mul_attn
-  QK_mul_attn --> qk_div2_attn
-  qk_div2_attn --> qk_affine_attn
-  qk_affine_attn --> exp_y_attn
-  exp_y_attn --> mask_y_attn
-  mask_y_attn --> iter1_y_sq_attn
-  mask_y_attn -.-> iter1_ylam_attn
-  iter1_y_sq_attn --> iter1_sum_s_attn
-  iter1_sum_s_attn --> iter1_affine_s_attn
-  iter1_affine_s_attn --> iter1_invsqrt_attn
-  iter1_invsqrt_attn --> iter1_ylam_attn
-  iter1_ylam_attn --> iter1_y_sq2_attn
-  iter1_y_sq2_attn --> iter2_y_sq_attn
-  iter1_y_sq2_attn -.-> iter2_ylam_attn
-  iter2_y_sq_attn --> iter2_sum_s_attn
-  iter2_sum_s_attn --> iter2_affine_s_attn
-  iter2_affine_s_attn --> iter2_invsqrt_attn
-  iter2_invsqrt_attn --> iter2_ylam_attn
-  iter2_ylam_attn --> iter2_y_sq2_attn
-  iter2_y_sq2_attn --> iter3_y_sq_attn
-  iter2_y_sq2_attn -.-> iter3_ylam_attn
-  iter3_y_sq_attn --> iter3_sum_s_attn
-  iter3_sum_s_attn --> iter3_affine_s_attn
-  iter3_affine_s_attn --> iter3_invsqrt_attn
-  iter3_invsqrt_attn --> iter3_ylam_attn
-  iter3_ylam_attn --> iter3_S_attn
-  iter3_S_attn --> conj_S_attn
-  conj_S_attn --> S_mask_attn
-  S_mask_attn --> conj_back_S_attn
-  conj_back_S_attn --> SV_mul_attn
-  SV_mul_attn --> rotate_SV_attn
-  rotate_SV_attn --> x_SV_Wo_attn
-  x_SV_Wo_attn --> x_mask_attn
-  x_mask_attn --> add_out_attn
-  X_div2_attn -.-> add_out_attn
-  add_out_attn --> x_mask2_attn
-  x_mask2_attn --> sum_mu_attn
-  x_mask2_attn -.-> add_z_attn
-  sum_mu_attn --> mask_mu_attn
-  mask_mu_attn --> div_768_attn
-  div_768_attn --> add_z_attn
-  add_z_attn --> mul_z_sq_attn
-  add_z_attn --> mul_z_gamma_attn
-  mul_z_sq_attn --> sum_y_attn
-  sum_y_attn --> mul_var_attn
-  mul_var_attn --> invsqrt_var_attn
-  invsqrt_var_attn --> mask_lam_attn
-  mask_lam_attn --> mul_X_out_attn
-  mul_z_gamma_attn -.-> mul_X_out_attn
-  mul_X_out_attn --> X_out_attn
-```
+</details>
 
-The attention output feeds the MLP block at two 8-ciphertext edges in the
-71-node union; the union is the same two graphs connected, so it is not
-repeated here.
+<details>
+<summary><b>Attention block — L_init=1: 6 B1 · 2 B2 · 13 M · 45,698.27 ms</b></summary>
+
+<img src="docs/dags/attention_placement.svg" width="590" alt="Attention DAG with the solved B1, B2 and Modswitch placement at L_init=1">
+
+</details>
+
+<details>
+<summary><b>Transformer (K=2) — L_init=1: 14 B1 · 6 B2 · 32 M · 140,125.53 ms</b></summary>
+
+<img src="docs/dags/transformer_k2.svg" width="800" alt="Two chained attention and MLP blocks with placement counts and interface levels">
+
+Counts are inserted operators per sub-block; edge labels are delivered levels.
+The full 144-node K=2 DAG is too large to read at a glance, so the two
+standalone blocks above show the operator-level placement.
+
+</details>
+
+Mermaid source: [`docs/dags/mlp_placement.mmd`](docs/dags/mlp_placement.mmd),
+[`attention_placement.mmd`](docs/dags/attention_placement.mmd),
+[`transformer_k2.mmd`](docs/dags/transformer_k2.mmd).
 
 ## Method in one paragraph
 
@@ -460,7 +322,8 @@ standalone PNGs of the same DAGs (`mlp_empty_dag.png`, `attn_empty_dag.png`,
 
 - `dag_builder.py` — benchmark DAGs, latency table, reference scorer and
   `get_union_empty()` for the 71-node union
-- `dag_mermaid.py` — prints the Mermaid DAGs embedded in this README
+- `dag_mermaid.py` — writes the Mermaid placement sources in `docs/dags/`
+- `docs/dags/` — Mermaid source and pre-rendered SVG for the README diagrams
 - `solver.py` — exact min-sum variable-elimination solver; Transformer and
   union builders; the legacy B1-only greedy baseline
 - `scipy_ilp.py` — compact chain-prefix MILP cross-check (HiGHS via SciPy)
