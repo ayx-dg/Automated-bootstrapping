@@ -23,7 +23,8 @@ The two computation graphs used in the report. Each box is one operator
 (`node · operator`); solid arrows are data dependencies and dotted arrows are
 long residual/skip edges. The level cost `d_v` and ciphertext count `#ct` are
 stored in `dag_builder.py`; `python dag_mermaid.py` prints the Mermaid source
-below.
+below.  In the attention graph, `iter1`/`iter2`/`iter3` are the three softmax
+iterations, and `Q_Wq`, `K_Wk`, `V_Wv` are the query/key/value projections.
 
 ### MLP block (21 operators)
 
