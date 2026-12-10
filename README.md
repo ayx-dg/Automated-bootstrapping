@@ -22,7 +22,7 @@ repository is self-contained.  The final report is
 The solved placement at `L_init=1`. Orange/brown nodes are producers with an
 inserted B1/B2; blue edges are Modswitches, labelled with the level they
 restore (`M6`). An edge label such as `B1+M6` means B1 followed by a Modswitch
-to level 6; a dash-dotted edge is a long residual/skip edge. The summary on
+to level 6; a dotted edge is a long residual/skip edge. The summary on
 each row gives the number of inserted operators and the latency; click a row
 to expand it.
 
