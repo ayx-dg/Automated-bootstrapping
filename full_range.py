@@ -9,10 +9,11 @@ Run:
     python full_range.py            # tables to stdout, figures to PNG
     python full_range.py --no-figures
 
-The figures use a serpentine layered layout (the long chain is folded into a
-few columns) so they stay compact enough for the report's page limit.  Every
-node, every inserted operator, the level of every edge and the four summary
-numbers are shown, as required by Section 4.4 of the handout.
+The placement figures use a serpentine layered layout (the long chain is
+folded into a few columns) so they stay compact enough for the report's page
+limit; each shows every node, inserted operator, edge level and summary
+number.  Figure 1 is the latency curve; Figure 2 is a level profile that stays
+legible at half-page width.
 """
 
 import argparse
@@ -24,6 +25,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
 import dag_builder as db
@@ -161,14 +163,75 @@ def figure(name, get_empty, l_init, l_max, filename, per_col):
                       title, subtitle, filename, per_col=per_col)
 
 
-def combine_panels(files, labels, filename):
-    """Put two placed-block figures side by side for the report."""
-    fig, axes = plt.subplots(1, len(files), figsize=(13, 3.5))
-    for ax, path, label in zip(axes, files, labels):
-        ax.imshow(plt.imread(path))
-        ax.set_title(label, fontsize=8)
-        ax.axis("off")
-    fig.tight_layout(pad=0.2)
+def plot_level_profiles(filename="attn_placement_panels.png"):
+    """Draw the level profile of the optimal attention placements (Figure 2).
+
+    For two input levels, every operator is one point in topological order.
+    The vertical segment at an operator shows the level it consumes; orange
+    jumps are Bootstrap1/2, blue ticks are Modswitches.  Unlike a full DAG
+    drawing, 51 operators still fit in a half-page-width panel at a legible
+    font size.
+    """
+    plt.rcParams.update({"font.family": _serif_font(), "font.size": 8,
+                         "mathtext.fontset": "stix"})
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.6), sharey=True)
+    for ax, l_init, tag in zip(axes, (1, 9), ("a", "b")):
+        nodes, edges = db.get_attn_empty()
+        m = metrics(nodes, edges, l_init)
+        pn, pe = m["placed_nodes"], m["placed_edges"]
+        ev = db.evaluate_dag(pn, pe, l_init, 14, db.LATENCY)
+        topo, _, _ = db._topological_order(pn, pe)
+        idx = {u: i for i, u in enumerate(topo)}
+        op_of = {n: op for n, op, *_ in pn}
+        lin, lout = ev["l_in"], ev["l_out"]
+
+        # Faint edges show the DAG; the vertical segments show the level use.
+        for u, v, _ in pe:
+            ax.plot([idx[u], idx[v]], [lout[u], lin[v]],
+                    color="#D5DCE3", lw=0.6, zorder=1)
+
+        for u in topo:
+            op, x = op_of[u], idx[u]
+            if op in ("Bootstrap1", "Bootstrap2"):
+                c = "#C46A12" if op == "Bootstrap1" else "#8C4A0A"
+                ax.plot([x, x], [lin[u], lout[u]], color=c, lw=1.5, zorder=3)
+                ax.plot(x, lout[u], marker="^", ms=3.2, color=c, zorder=4)
+            elif op == "Modswitch":
+                ax.plot([x, x], [lout[u], lin[u]], color="#2F6DB0", lw=0.8,
+                        ls=(0, (1, 1)), zorder=2)
+                ax.plot(x, lout[u], marker="_", ms=3.6, mew=1.2,
+                        color="#2F6DB0", zorder=4)
+            else:
+                ax.plot([x, x], [lout[u], lin[u]], color="#9AA6B2", lw=0.8,
+                        zorder=2)
+                ax.plot(x, lin[u], marker="o", ms=1.6, color="#5A6672",
+                        zorder=3)
+
+        ax.set_title(f"({tag}) $L_{{\\mathrm{{init}}}}={l_init}$: "
+                     f"{m['b1']} B1 + {m['b2']} B2", fontsize=9.2)
+        ax.set_xlabel("operator index (topological order)", fontsize=8.8)
+        ax.tick_params(labelsize=8.2)
+        ax.set_xlim(-1, len(topo))
+        ax.set_ylim(-0.6, 15.2)
+        ax.set_xticks([0, 10, 20, 30, 40, 50])
+        ax.set_yticks(range(0, 15, 2))
+        ax.grid(axis="y", color="#DDE3E8", lw=0.5, alpha=0.7)
+        ax.axhline(14, color="#B03A2E", lw=0.6, ls=(0, (4, 3)), zorder=0)
+        ax.axhline(0, color="#B03A2E", lw=0.6, ls=(0, (4, 3)), zorder=0)
+
+    axes[0].set_ylabel("level", fontsize=8.8)
+    handles = [
+        Line2D([], [], color="#C46A12", lw=1.5, marker="^", ms=3.2, label="B1"),
+        Line2D([], [], color="#8C4A0A", lw=1.5, marker="^", ms=3.2, label="B2"),
+        Line2D([], [], color="#2F6DB0", lw=0.8, ls=(0, (1, 1)), marker="_",
+               ms=3.6, label="Modswitch"),
+        Line2D([], [], color="#9AA6B2", lw=0.8, marker="o", ms=1.6,
+               label="operator"),
+    ]
+    fig.legend(handles=handles, loc="upper center", ncol=4, frameon=False,
+               fontsize=8.2, bbox_to_anchor=(0.5, 1.02), handlelength=1.2,
+               columnspacing=1.4)
+    fig.tight_layout(pad=0.4, rect=(0, 0, 1, 0.93))
     fig.savefig(filename, dpi=300, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     print(f"[ok] wrote {filename}")
@@ -192,22 +255,24 @@ def _serif_font():
 
 def plot_curves(filename="latency_vs_linit.png"):
     """Plot f(L_init) for both blocks and both placements (report Figure 1)."""
-    plt.rcParams.update({"font.family": _serif_font(), "font.size": 9})
-    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.55), sharey=False)
+    plt.rcParams.update({"font.family": _serif_font(), "font.size": 9.5,
+                         "mathtext.fontset": "stix"})
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.7), sharey=False)
     for ax, (name, get_empty, get_baseline) in zip(axes, BLOCKS):
         nodes, edges = get_empty()
         xs = list(range(15))
         opt = [metrics(nodes, edges, li)["latency"] for li in xs]
         base = [baseline_latency(get_baseline, li) for li in xs]
-        ax.step(xs, opt, where="post", color="#1F4E79", lw=1.6,
+        ax.step(xs, opt, where="post", color="#1F4E79", lw=1.8,
                 label="exact placement")
-        ax.plot(xs, base, "--", color="#A6611A", lw=1.2, label="baseline")
-        ax.set_title(f"{name} block", fontsize=9)
-        ax.set_xlabel(r"$L_{\mathrm{init}}$", fontsize=9)
-        ax.set_ylabel("estimated latency (ms)", fontsize=9)
+        ax.plot(xs, base, "--", color="#A6611A", lw=1.3, label="baseline")
+        ax.set_title(f"{name} block", fontsize=9.5)
+        ax.set_xlabel(r"$L_{\mathrm{init}}$", fontsize=9.5)
+        ax.set_ylabel("estimated latency (ms)", fontsize=9.5)
         ax.set_xticks([0, 3, 6, 9, 12, 14])
+        ax.tick_params(labelsize=8.5)
         ax.grid(alpha=0.25, lw=0.5)
-        ax.legend(frameon=False, fontsize=8, loc="best")
+        ax.legend(frameon=False, fontsize=8.5, loc="best")
     fig.tight_layout(pad=0.5)
     fig.savefig(filename, dpi=300, bbox_inches="tight")
     plt.close(fig)
@@ -240,10 +305,7 @@ def main():
         figure("Attention", db.get_attn_empty, 9, 14, "attn_ilp_placement_l9.png", 10)
         figure("MLP", db.get_mlp_empty, 6, 14, "mlp_ilp_placement_l6.png", 7)
         figure("MLP", db.get_mlp_empty, 14, 14, "mlp_ilp_placement_l14.png", 7)
-        combine_panels(["attn_ilp_placement_l1.png", "attn_ilp_placement_l9.png"],
-                       ["(a) attention, $L_{init}=1$",
-                        "(b) attention, $L_{init}=9$"],
-                       "attn_placement_panels.png")
+        plot_level_profiles("attn_placement_panels.png")
 
 
 if __name__ == "__main__":

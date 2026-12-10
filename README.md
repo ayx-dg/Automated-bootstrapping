@@ -12,8 +12,8 @@ the six chains `{}`, `B1`, `B2`, `M(l)`, `B1M(l)`, `B2M(l)` so that the graph
 is feasible for every `L_init = 0..14` at minimum latency.
 
 The DAGs, the affine latency table and the *reference scorer*
-(`evaluate_dag`, `depth_of`, `budget_of`) are the ones supplied in the handout
-and live unchanged in `dag_builder.py`.  The final report is
+(`evaluate_dag`, `depth_of`, `budget_of`) live in `dag_builder.py`, so the
+repository is self-contained.  The final report is
 [`final_report.docx`](final_report.docx), with a PDF preview at
 [`final_report.pdf`](final_report.pdf).
 
@@ -24,7 +24,7 @@ and live unchanged in `dag_builder.py`.  The final report is
 node and a bootstrap choice `y_u` per producer; the free Modswitch means the
 only coupling is `R_v <= cap(u, y_u, R_u)`, where `cap` is `R_u - d_u`, `14`
 or `13`.  Latencies are affine and increasing, so every factor is a small table
-over at most four variables.  The factor graph of the handout graphs has
+over at most four variables.  The factor graph of the benchmark graphs has
 treewidth 3 (MLP) or 4 (attention, union, chained Transformer), which makes
 elimination exact and linear in the number of nodes.  Every solution is rebuilt
 as an inserted DAG and re-scored with `dag_builder.evaluate_dag()` before it is
@@ -75,12 +75,13 @@ python validate_model.py
 python validate_model.py --ilps
 ```
 
-Checks the 20-entry latency table against the handout, the scorer rules
-(fan-in minimum, shared prefix paid once, B2 cost/output level, underflow), the
-three published baselines, the handout CNN example, independent enumeration of
-the six chains against the DP on small DAGs, the DP-to-scorer cost invariant
-for all 30 full-block instances, the Section 4.6 union, the real 2-block
-interface chain, and the rebuilt Transformer DAGs for `K = 1, 2, 4, 8`
+Checks the 20-entry latency table against the reference values in
+`dag_builder.py`, the scorer rules (fan-in minimum, shared prefix paid once,
+B2 cost/output level, underflow), the three reference baselines, the small CNN
+example, independent enumeration of the six chains against the DP on small
+DAGs, the DP-to-scorer cost invariant for all 30 full-block instances, the
+71-node union, the real 2-block interface chain, and the rebuilt Transformer
+DAGs for `K = 1, 2, 4, 8`
 (width 4, scorer cost equal).  `--ilps` additionally compares both MILPs with
 the DP, including the union at `L_init = 0, 9, 14` and the Transformer at
 `K = 1, 2`.  Expected final line: `all checks passed`.
@@ -113,7 +114,7 @@ L_init        latency  #B1  #B2   #B  depth  budget    util       baseline     g
     14     41537.6664    6    8   14     62     202  0.3069     53558.1718   22.44%
 ```
 
-### 3. Section 4.6 union, `L_init = 0..14` (about 0.1 s)
+### 3. 71-node union, `L_init = 0..14` (about 0.1 s)
 
 ```sh
 python solver.py --union
@@ -259,11 +260,13 @@ python full_range.py --no-figures     # tables only
 Writes `latency_vs_linit.png` (Figure 1), the four compact placed-block figures
 (`attn_ilp_placement_l1.png`, `attn_ilp_placement_l9.png`,
 `mlp_ilp_placement_l6.png`, `mlp_ilp_placement_l14.png`) and
-`attn_placement_panels.png` (Figure 2, the two attention placements side by
-side).  Every figure shows every node, every inserted operator (orange = B1/B2,
-blue = Modswitch), the delivered level of every edge, and the summary numbers.
+`attn_placement_panels.png` (Figure 2, the level profiles of the two attention
+placements).  The four placement figures show every node, every inserted
+operator (orange = B1/B2, blue = Modswitch), the delivered level of every edge,
+and the summary numbers; Figure 2 shows the level each operator consumes in
+topological order, with the B1/B2 jumps highlighted.
 
-### 11. Handout utility figures (optional)
+### 11. Benchmark utility figures (optional)
 
 ```sh
 python dag_builder.py
@@ -274,19 +277,19 @@ Regenerates `mlp_empty_dag.png`, `attn_empty_dag.png`,
 
 ## Files
 
-- `dag_builder.py` — handout DAGs, latency table, reference scorer and
-  `get_union_empty()` for the Section 4.6 graph
+- `dag_builder.py` — benchmark DAGs, latency table, reference scorer and
+  `get_union_empty()` for the 71-node union
 - `solver.py` — exact min-sum variable-elimination solver; Transformer and
   union builders; the legacy B1-only greedy baseline
 - `scipy_ilp.py` — compact chain-prefix MILP cross-check (HiGHS via SciPy)
 - `orbit_ilp.py` — Orbit-style dense MILP cross-check
 - `full_range.py` — full-range ILP tables, latency curve and placed-block
-  figures, including the two-panel Figure 2
+  figures, including the level-profile Figure 2
 - `experiments.py` — solver speed, MILP scaling, Bootstrap2 ablation and
   joint-vs-independent runs
 - `validate_model.py` — independent correctness checks for model and scorer
 - `comparison.py` — greedy versus baseline negative control
-- `dag_solver_example.py` — handout reference example and brute-force template
+- `dag_solver_example.py` — reference example and brute-force template
 - `final_report.md` — report source
 - `final_report.docx`, `final_report.pdf` — submitted report and PDF preview
 - `pyproject.toml`, `uv.lock` — pinned Python environment

@@ -423,7 +423,7 @@ def full_range():
 
 
 def union_range():
-    """Print the Section 4.6 union table, L_init = 0..14."""
+    """Print the 71-node attention+MLP union table, L_init = 0..14."""
     nodes, edges = get_union_empty()
     bn, be = get_baseline()
     print(f"\n=== Attention + MLP union, {len(nodes)} nodes / {len(edges)} edges "
@@ -479,7 +479,7 @@ def main():
     ap.add_argument("--l-init", type=int, default=9,
                     help="input level for --chain/--union (default 9)")
     ap.add_argument("--union", action="store_true",
-                    help="print the Section 4.6 attention+MLP union table")
+                    help="print the 71-node attention+MLP union table")
     args = ap.parse_args()
     if args.chain:
         chain(args.chain, args.l_init)
