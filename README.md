@@ -26,10 +26,6 @@ to level 6; a dotted edge is a long residual/skip edge. The summary on
 each row gives the number of inserted operators and the latency; click a row
 to expand it.
 
-GitHub does not render Mermaid inside a collapsed `<details>` block, so the
-checked-in SVGs are pre-rendered from the Mermaid source in `docs/dags/`
-(regenerate with `python dag_mermaid.py`).
-
 <details>
 <summary><b>MLP block — L_init=1: 1 B1 · 1 B2 · 4 M · 26,069.95 ms</b></summary>
 
@@ -54,10 +50,6 @@ The full 144-node K=2 DAG is too large to read at a glance, so the two
 standalone blocks above show the operator-level placement.
 
 </details>
-
-Mermaid source: [`docs/dags/mlp_placement.mmd`](docs/dags/mlp_placement.mmd),
-[`attention_placement.mmd`](docs/dags/attention_placement.mmd),
-[`transformer_k2.mmd`](docs/dags/transformer_k2.mmd).
 
 ## Method in one paragraph
 
@@ -314,16 +306,14 @@ topological order, with the B1/B2 jumps highlighted.
 python dag_builder.py
 ```
 
-The Mermaid diagrams above are the readable views.  This command also writes
-standalone PNGs of the same DAGs (`mlp_empty_dag.png`, `attn_empty_dag.png`,
-`baseline_inserted_dag.png`, `baseline_level_dag.png`) for print or slides.
+Standalone PNGs of the same DAGs (`mlp_empty_dag.png`,
+`attn_empty_dag.png`, `baseline_inserted_dag.png`, `baseline_level_dag.png`)
+are available for print or slides.
 
 ## Files
 
 - `dag_builder.py` — benchmark DAGs, latency table, reference scorer and
   `get_union_empty()` for the 71-node union
-- `dag_mermaid.py` — writes the Mermaid placement sources in `docs/dags/`
-- `docs/dags/` — Mermaid source and pre-rendered SVG for the README diagrams
 - `solver.py` — exact min-sum variable-elimination solver; Transformer and
   union builders; the legacy B1-only greedy baseline
 - `scipy_ilp.py` — compact chain-prefix MILP cross-check (HiGHS via SciPy)
