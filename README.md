@@ -17,6 +17,185 @@ repository is self-contained.  The final report is
 [`final_report.docx`](final_report.docx), with a PDF preview at
 [`final_report.pdf`](final_report.pdf).
 
+## Benchmark DAGs
+
+The two computation graphs used in the report. Each box is one operator
+(`node · operator`); solid arrows are data dependencies and dotted arrows are
+long residual/skip edges. The level cost `d_v` and ciphertext count `#ct` are
+stored in `dag_builder.py`; `python dag_mermaid.py` prints the Mermaid source
+below.
+
+### MLP block (21 operators)
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 12, "rankSpacing": 18}, "themeVariables": {"fontSize": "12px"}}}%%
+flowchart TB
+  X_in_mlp["X_in · Identity"]
+  Conj_X_mlp["Conj_X · Conjugate"]
+  Mul_mask_mlp["Mul_mask · Mul"]
+  PCMM3_mlp["PCMM3 · PCMM3"]
+  Mul_affine_mlp["Mul_affine · Mul"]
+  GELU_mlp["GELU · PolyEval4"]
+  PCMM4_mlp["PCMM4 · PCMM4"]
+  Add_res_mlp["Add_res · Add"]
+  x_mask2_mlp["x_mask2 · Mul"]
+  sum_mu_mlp["sum_mu · Sum"]
+  mask_mu_mlp["mask_mu · Mul"]
+  div_768_mlp["div_768 · Mul"]
+  add_z_mlp["add_z · Add"]
+  mul_z_sq_mlp["mul_z_sq · Mul"]
+  sum_y_mlp["sum_y · Sum"]
+  mul_var_mlp["mul_var · Mul"]
+  invsqrt_var_mlp["invsqrt_var · PolyEval2"]
+  mask_lam_mlp["mask_lam · Mul"]
+  mul_z_gamma_mlp["mul_z_gamma · Mul"]
+  mul_X_out_mlp["mul_X_out · Mul"]
+  X_out_mlp["X_out · Identity"]
+  X_in_mlp --> Conj_X_mlp
+  Conj_X_mlp --> Mul_mask_mlp
+  Mul_mask_mlp --> PCMM3_mlp
+  PCMM3_mlp --> Mul_affine_mlp
+  Mul_affine_mlp --> GELU_mlp
+  GELU_mlp --> PCMM4_mlp
+  PCMM4_mlp --> Add_res_mlp
+  X_in_mlp -.-> Add_res_mlp
+  Add_res_mlp --> x_mask2_mlp
+  x_mask2_mlp --> sum_mu_mlp
+  x_mask2_mlp -.-> add_z_mlp
+  sum_mu_mlp --> mask_mu_mlp
+  mask_mu_mlp --> div_768_mlp
+  div_768_mlp --> add_z_mlp
+  add_z_mlp --> mul_z_sq_mlp
+  add_z_mlp --> mul_z_gamma_mlp
+  mul_z_sq_mlp --> sum_y_mlp
+  sum_y_mlp --> mul_var_mlp
+  mul_var_mlp --> invsqrt_var_mlp
+  invsqrt_var_mlp --> mask_lam_mlp
+  mask_lam_mlp --> mul_X_out_mlp
+  mul_z_gamma_mlp -.-> mul_X_out_mlp
+  mul_X_out_mlp --> X_out_mlp
+```
+
+### Attention block (51 operators)
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 12, "rankSpacing": 18}, "themeVariables": {"fontSize": "12px"}}}%%
+flowchart TB
+  X_in_attn["X_in · Identity"]
+  Conj_back_X_attn["Conj_back_X · Conjugate back"]
+  X_div2_attn["X_div2 · Mul"]
+  V_Wv_attn["V_Wv · PCMM1"]
+  Conj_V_attn["Conj_V · Conjugate"]
+  Q_Wq_attn["Q_Wq · PCMM1"]
+  K_Wk_attn["K_Wk · PCMM1"]
+  QK_mul_attn["QK_mul · CCMM1"]
+  qk_div2_attn["qk_div2 · Mul"]
+  qk_affine_attn["qk_affine · Mul"]
+  exp_y_attn["exp_y · PolyEval1"]
+  mask_y_attn["mask_y · Mul"]
+  iter1_y_sq_attn["iter1_y_sq · Mul"]
+  iter1_sum_s_attn["iter1_sum_s · Sum"]
+  iter1_affine_s_attn["iter1_affine_s · Mul"]
+  iter1_invsqrt_attn["iter1_invsqrt · PolyEval3"]
+  iter1_ylam_attn["iter1_ylam · Mul"]
+  iter1_y_sq2_attn["iter1_y_sq2 · Mul"]
+  iter2_y_sq_attn["iter2_y_sq · Mul"]
+  iter2_sum_s_attn["iter2_sum_s · Sum"]
+  iter2_affine_s_attn["iter2_affine_s · Mul"]
+  iter2_invsqrt_attn["iter2_invsqrt · PolyEval2"]
+  iter2_ylam_attn["iter2_ylam · Mul"]
+  iter2_y_sq2_attn["iter2_y_sq2 · Mul"]
+  iter3_y_sq_attn["iter3_y_sq · Mul"]
+  iter3_sum_s_attn["iter3_sum_s · Sum"]
+  iter3_affine_s_attn["iter3_affine_s · Mul"]
+  iter3_invsqrt_attn["iter3_invsqrt · PolyEval2"]
+  iter3_ylam_attn["iter3_ylam · Mul"]
+  iter3_S_attn["iter3_S · Mul"]
+  conj_S_attn["conj_S · Conjugate"]
+  S_mask_attn["S_mask · Mul"]
+  conj_back_S_attn["conj_back_S · Conjugate back"]
+  SV_mul_attn["SV_mul · CCMM2"]
+  rotate_SV_attn["rotate_SV · Rotate"]
+  x_SV_Wo_attn["x_SV_Wo · PCMM2"]
+  x_mask_attn["x_mask · Mul"]
+  add_out_attn["add_out · Add"]
+  x_mask2_attn["x_mask2 · Mul"]
+  sum_mu_attn["sum_mu · Sum"]
+  mask_mu_attn["mask_mu · Mul"]
+  div_768_attn["div_768 · Mul"]
+  add_z_attn["add_z · Add"]
+  mul_z_sq_attn["mul_z_sq · Mul"]
+  sum_y_attn["sum_y · Sum"]
+  mul_var_attn["mul_var · Mul"]
+  invsqrt_var_attn["invsqrt_var · PolyEval2"]
+  mask_lam_attn["mask_lam · Mul"]
+  mul_z_gamma_attn["mul_z_gamma · Mul"]
+  mul_X_out_attn["mul_X_out · Mul"]
+  X_out_attn["X_out · Identity"]
+  X_in_attn --> Conj_back_X_attn
+  X_in_attn --> V_Wv_attn
+  X_in_attn --> Q_Wq_attn
+  X_in_attn --> K_Wk_attn
+  Conj_back_X_attn --> X_div2_attn
+  V_Wv_attn --> Conj_V_attn
+  Q_Wq_attn --> QK_mul_attn
+  K_Wk_attn --> QK_mul_attn
+  Conj_V_attn -.-> SV_mul_attn
+  QK_mul_attn --> qk_div2_attn
+  qk_div2_attn --> qk_affine_attn
+  qk_affine_attn --> exp_y_attn
+  exp_y_attn --> mask_y_attn
+  mask_y_attn --> iter1_y_sq_attn
+  mask_y_attn -.-> iter1_ylam_attn
+  iter1_y_sq_attn --> iter1_sum_s_attn
+  iter1_sum_s_attn --> iter1_affine_s_attn
+  iter1_affine_s_attn --> iter1_invsqrt_attn
+  iter1_invsqrt_attn --> iter1_ylam_attn
+  iter1_ylam_attn --> iter1_y_sq2_attn
+  iter1_y_sq2_attn --> iter2_y_sq_attn
+  iter1_y_sq2_attn -.-> iter2_ylam_attn
+  iter2_y_sq_attn --> iter2_sum_s_attn
+  iter2_sum_s_attn --> iter2_affine_s_attn
+  iter2_affine_s_attn --> iter2_invsqrt_attn
+  iter2_invsqrt_attn --> iter2_ylam_attn
+  iter2_ylam_attn --> iter2_y_sq2_attn
+  iter2_y_sq2_attn --> iter3_y_sq_attn
+  iter2_y_sq2_attn -.-> iter3_ylam_attn
+  iter3_y_sq_attn --> iter3_sum_s_attn
+  iter3_sum_s_attn --> iter3_affine_s_attn
+  iter3_affine_s_attn --> iter3_invsqrt_attn
+  iter3_invsqrt_attn --> iter3_ylam_attn
+  iter3_ylam_attn --> iter3_S_attn
+  iter3_S_attn --> conj_S_attn
+  conj_S_attn --> S_mask_attn
+  S_mask_attn --> conj_back_S_attn
+  conj_back_S_attn --> SV_mul_attn
+  SV_mul_attn --> rotate_SV_attn
+  rotate_SV_attn --> x_SV_Wo_attn
+  x_SV_Wo_attn --> x_mask_attn
+  x_mask_attn --> add_out_attn
+  X_div2_attn -.-> add_out_attn
+  add_out_attn --> x_mask2_attn
+  x_mask2_attn --> sum_mu_attn
+  x_mask2_attn -.-> add_z_attn
+  sum_mu_attn --> mask_mu_attn
+  mask_mu_attn --> div_768_attn
+  div_768_attn --> add_z_attn
+  add_z_attn --> mul_z_sq_attn
+  add_z_attn --> mul_z_gamma_attn
+  mul_z_sq_attn --> sum_y_attn
+  sum_y_attn --> mul_var_attn
+  mul_var_attn --> invsqrt_var_attn
+  invsqrt_var_attn --> mask_lam_attn
+  mask_lam_attn --> mul_X_out_attn
+  mul_z_gamma_attn -.-> mul_X_out_attn
+  mul_X_out_attn --> X_out_attn
+```
+
+The attention output feeds the MLP block at two 8-ciphertext edges in the
+71-node union; the union is the same two graphs connected, so it is not
+repeated here.
+
 ## Method in one paragraph
 
 `solver.py` solves the problem **exactly** by min-sum variable elimination
@@ -266,19 +445,21 @@ operator (orange = B1/B2, blue = Modswitch), the delivered level of every edge,
 and the summary numbers; Figure 2 shows the level each operator consumes in
 topological order, with the B1/B2 jumps highlighted.
 
-### 11. Benchmark utility figures (optional)
+### 11. Full-size PNG exports (optional)
 
 ```sh
 python dag_builder.py
 ```
 
-Regenerates `mlp_empty_dag.png`, `attn_empty_dag.png`,
-`baseline_inserted_dag.png` and `baseline_level_dag.png`.
+The Mermaid diagrams above are the readable views.  This command also writes
+standalone PNGs of the same DAGs (`mlp_empty_dag.png`, `attn_empty_dag.png`,
+`baseline_inserted_dag.png`, `baseline_level_dag.png`) for print or slides.
 
 ## Files
 
 - `dag_builder.py` — benchmark DAGs, latency table, reference scorer and
   `get_union_empty()` for the 71-node union
+- `dag_mermaid.py` — prints the Mermaid DAGs embedded in this README
 - `solver.py` — exact min-sum variable-elimination solver; Transformer and
   union builders; the legacy B1-only greedy baseline
 - `scipy_ilp.py` — compact chain-prefix MILP cross-check (HiGHS via SciPy)
